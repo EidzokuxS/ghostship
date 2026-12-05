@@ -1,8 +1,8 @@
-# Ghostship M0 protocol
+# Ghostship protocol
 
 ## Commands and verdicts
 
-The public commands are `start`, `status`, `next`, `review prep`, `review gate`, `qa prep`, `qa gate`, and `verify`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for operator-produced findings, filter verdicts, dispositions, and QA results.
+The public commands are `start`, `status`, `next`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for operator-produced findings, filter verdicts, dispositions, and QA results.
 
 Every JSON response is one LF-terminated `GateVerdict`.
 
@@ -31,3 +31,12 @@ Subsequent records are `profile-escalation` and `stage-attempt`. Each stage reco
 Each attempt has a fresh `stages/<stage>/attempt-<n>/` directory. Child stdout, stderr, and invocation metadata live separately under `logs/`. The Kit's JSON artifacts and verification response determine gate outcomes. Its Markdown briefs and reports are for people. A successful verify writes the Kit receipt atomically. Use current `status` to determine whether a saved receipt still applies.
 
 The first record must be complete, and corrupt middle records block inspection. A torn last record exposes only its valid prefix for diagnosis. Ghostship refuses additional writes until the valid prefix is restored. Keep the original file as evidence and restore from a known complete copy or start a new run. One writer operates on a run at a time. If a crashed process leaves `.write-lock/`, confirm the writer exited before removing the empty lock directory.
+
+## Benchmark artifacts
+
+- `bench build-corpus` creates the deterministic base repositories, `manifest.json`, and `seal.json` in its output directory. Oracle tests live under `oracle/<caseId>/`. Their SHA-256 digests and Git blob IDs are pinned in the manifest. The seal pins the manifest and each case record. It records `sealedAt` separately from the digests.
+- `bench prepare` verifies the corpus and creates base-only Git repositories, operator tasks, and a `trials.json` index. Each selected case has exactly `--runs` slots. A missing trial fails measurement and stays in the denominator.
+- `bench anonymize` creates a public task and patch for each candidate and writes a private key alongside the packet by default. The key binds the candidate ID to its trial, revision, patch digest, and packet ID. Pass `--seed` for a reproducible candidate order and `--key-out` to choose another private destination.
+- `bench score` measures committed candidates in disposable output checkouts. It uses the sealed oracle and records failures, scope, reuse, and merge evidence in `score.json` and `score.md`. Parallel trials retain `worker-a` and `worker-b` refs or record `headA` and `headB` in their trial rows. The committed HEAD contains both integrated features.
+
+The benchmark stages are `bench-build-corpus`, `bench-prepare`, `bench-anonymize`, and `bench-score` with `run: null`. A dirty or missing candidate yields exit 1. A bad seal, leaked oracle blob at preparation, or incompatible baseline yields exit 2. A complete `record-control` cohort can record ordinary oracle failures with exit 0 and `graduation: null`. Evaluation records a Boolean graduation result and applies the deterministic thresholds and any required cross-vendor critique.

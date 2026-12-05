@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runBench } from './lib/bench.mjs';
 import { blockedVerdict, createVerdict, exitCode } from './lib/gate.mjs';
 import { Blocker, escapeDashes, jsonLine, pathKey } from './lib/platform.mjs';
 import { readRun, runStage, startRun } from './lib/run.mjs';
@@ -24,6 +25,12 @@ export const COMMANDS = {
     gate: { ...run, results: str, risks: str, prev: str, escalate: bool },
   },
   verify: { ...run, 'qa-run': str, 'skip-qa': str, waiver: str, 'visual-approval': str },
+  bench: {
+    'build-corpus': { out: str },
+    prepare: { manifest: str, out: str, arm: str, vendor: str, runs: str, split: str, cases: str, mode: str },
+    anonymize: { trials: str, out: str, 'key-out': str, seed: str },
+    score: { trials: str, out: str, 'blind-key': str, critic: many, baseline: str, 'require-critics': bool },
+  },
 };
 
 const usage = [
@@ -37,6 +44,11 @@ const usage = [
   'ghostship qa prep --run <absRunDir> [--risks <file>] [--retest <qa-final.json>]',
   'ghostship qa gate --run <absRunDir> --results <file> [--risks <file>] [--prev <qa-final.json>] [--escalate]',
   'ghostship verify --run <absRunDir> [--qa-run <qaDir> | --skip-qa <reason>] [--waiver <file>] [--visual-approval <file>]',
+  'ghostship bench build-corpus --out <dir>',
+  'ghostship bench prepare --manifest <file> --out <dir> --arm <name> [--vendor <name>] [--runs <K>]',
+  '                        [--split train|heldout|all] [--cases <csv>] [--mode record-control|evaluate]',
+  'ghostship bench anonymize --trials <file> --out <dir> [--key-out <file>] [--seed <hex>]',
+  'ghostship bench score --trials <file> --out <dir> [--blind-key <file>] [--critic <file> ...] [--baseline <file>] [--require-critics]',
   'Every command accepts --json.',
 ].join('\n');
 
@@ -63,9 +75,9 @@ async function main() {
     } else {
       if (!Object.hasOwn(COMMANDS, command)) throw new Blocker('CLI_USAGE', 'Unknown command: ' + command);
       let schema = COMMANDS[command];
-      if (command === 'review' || command === 'qa') {
+      if (['review', 'qa', 'bench'].includes(command)) {
         const action = args.shift();
-        if (!Object.hasOwn(schema, action)) throw new Blocker('CLI_USAGE', 'Choose ' + command + ' prep or ' + command + ' gate.');
+        if (!Object.hasOwn(schema, action)) throw new Blocker('CLI_USAGE', 'Choose ' + command + ' action: ' + Object.keys(schema).join(', '));
         stage += '-' + action;
         schema = schema[action];
       }
@@ -74,6 +86,11 @@ async function main() {
       if (command === 'start') {
         required(values, 'idea');
         verdict = await startRun(values);
+      } else if (command === 'bench') {
+        required(values, 'out');
+        if (stage !== 'bench-build-corpus') required(values, stage === 'bench-prepare' ? 'manifest' : 'trials');
+        if (stage === 'bench-prepare') required(values, 'arm');
+        verdict = await runBench(stage, values);
       } else {
         required(values, 'run');
         if (stage === 'review-gate') required(values, 'findings');
