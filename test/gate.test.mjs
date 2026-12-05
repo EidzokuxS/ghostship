@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { appendLedger, artifactPin, computeNext, createVerdict, entryPin, escalateProfile, exitCode,
+  initRun, inspectRun, readLedger, statusVerdict } from '../lib/gate.mjs';
+import { pathKey, sha256 } from '../lib/platform.mjs';
+import { resolveRepos } from '../lib/workspace.mjs';
+import { cli, commit, fixture, gitTest, repoFixture, write } from './helpers.mjs';
+
+async function runFixture(t) {
+  const workspace = fixture(t);
+  const repo = repoFixture(join(workspace, 'app'));
+  const bytes = Buffer.from([0xef, 0xbb, 0xbf, 65, 13, 10, 0]);
+  const idea = write(join(workspace, 'original idea.md'), bytes);
+  const repos = await resolveRepos([repo.spec]);
+  const kit = { path: pathKey(workspace), absPath: workspace, sha: 'a'.repeat(40), version: '2.6.4' };
+  const runDir = await initRun({ workspace, idea, kit, repos, profile: 'quick' });
+  return { runDir, repo, repos, bytes, file: join(runDir, 'ledger.jsonl') };
+}
+
+async function stage(runDir, name, fields) {
+  const { repos, profile, latest } = await inspectRun(runDir);
+  const entry = {
+    kind: 'stage-attempt',
+    ...createVerdict({
+      run: runDir, profile, stage: name, attempt: (latest[name]?.attempt ?? 0) + 1,
+      outcome: 'pass', inputs: { repos, upstream: {} }, ...fields,
+    }),
+  };
+  await appendLedger(runDir, entry);
+  return entry;
+}
+
+test('verdict truth table and exact envelope', () => {
+  for (const [outcome, stale, code, block] of [
+    ['pass', false, 0, false], ['pass', true, 1, false],
+    ['fail', false, 1, true], ['fail', true, 1, true],
+    ['unknown', false, 2, true], ['unknown', true, 2, true],
+  ]) {
+    const verdict = createVerdict({ stage: 'verify', outcome, block: false, staleReasons: stale ? ['HEAD_CHANGED'] : [] });
+    assert.equal(verdict.block, block);
+    assert.equal(verdict.stale, stale);
+    assert.equal(exitCode(verdict), code);
+    assert.deepEqual(Object.keys(verdict), ['schema', 'run', 'stage', 'profile', 'attempt', 'outcome', 'block',
+      'stale', 'staleReasons', 'baseDrift', 'warnings', 'inputs', 'checks', 'blockers', 'engine', 'next', 'durationMs', 'at']);
+  }
+});
+
+test('init writes exact idea bytes and a single LF-terminated genesis record', async (t) => {
+  const { runDir, file, bytes, repo } = await runFixture(t);
+  assert.match(runDir, /\d{8}T\d{6}Z-original-idea-[0-9a-f]{4}$/);
+  assert.deepEqual(readFileSync(join(runDir, 'idea.bin')), bytes);
+  const { entries: [init] } = await readLedger(runDir);
+  assert.equal(init.ideaSha256, sha256(bytes));
+  assert.equal(init.repos[0].startHeadSha, repo.head);
+  assert.equal(init.repos[0].startBaseSha, repo.base);
+  assert.match(readFileSync(file, 'utf8'), /^[^\r\n]+\n$/);
+});
+
+test('torn trailing writes preserve the complete prefix and refuse the next append', async (t) => {
+  const { runDir, file } = await runFixture(t);
+  const prefix = readFileSync(file, 'utf8');
+  for (const suffix of ['{"kind":"st', '{"kind":"st\n', '{"kind":"stage-attempt"}']) {
+    const content = prefix + suffix;
+    writeFileSync(file, content);
+    const ledger = await readLedger(runDir);
+    assert.equal(ledger.ok, true);
+    assert.equal(ledger.entries.length, 1);
+    assert.equal(ledger.tornTail, true);
+    assert.match(ledger.warnings[0], /^TORN_LEDGER_TAIL:/);
+    await assert.rejects(appendLedger(runDir, { kind: 'anything' }), { code: 'TORN_LEDGER_TAIL' });
+    assert.equal(readFileSync(file, 'utf8'), content);
+  }
+  const result = await cli(['status', '--run', runDir], 2);
+  assert.equal(result.blockers[0].code, 'TORN_LEDGER_TAIL');
+});
+
+test('line one and middle corruption fail closed in the CLI', async (t) => {
+  const { runDir, file } = await runFixture(t);
+  const prefix = readFileSync(file, 'utf8');
+  for (const content of ['', '{"kind":"run-init"}\n', prefix.trimEnd(), prefix + 'torn\n{}\n']) {
+    writeFileSync(file, content);
+    assert.equal((await readLedger(runDir)).code, 'CORRUPT_LEDGER');
+    const result = await cli(['next', '--run', runDir], 2);
+    assert.equal(result.outcome, 'unknown');
+    assert.equal(result.blockers[0].code, 'CORRUPT_LEDGER');
+  }
+});
+
+test('profile escalation is monotonic and invalidates a quick pass with open optional findings', async (t) => {
+  const { runDir } = await runFixture(t);
+  const prep = await stage(runDir, 'review-prep', { engine: { expectedPasses: ['P1'] } });
+  await stage(runDir, 'review-gate', {
+    inputs: { repos: prep.inputs.repos, upstream: { 'review-prep': entryPin(prep) } },
+    engine: { undisposedOptional: 1 },
+  });
+  assert.throws(() => escalateProfile('critical', 'quick', 'requested'), { code: 'PROFILE_DOWNGRADE' });
+  assert.throws(() => escalateProfile('quick', 'critical'), { code: 'PROFILE_REASON_REQUIRED' });
+  const result = await cli(['status', '--run', runDir, '--profile', 'critical', '--reason', 'Additional release risk.'], 1);
+  assert.deepEqual(result.staleReasons, ['PROFILE_ESCALATED']);
+  assert.match(result.next[0], /ghostship review gate --run .*--disposition/);
+  assert.equal((await inspectRun(runDir)).profile, 'critical');
+  assert.equal((await cli(['status', '--run', runDir, '--profile', 'quick', '--reason', 'Lower'], 1)).blockers[0].code, 'PROFILE_DOWNGRADE');
+});
+
+test('start provenance stays current while stage attestations become stale when HEAD or upstream changes', async (t) => {
+  const { runDir, repo } = await runFixture(t);
+  write(join(repo.dir, 'new.txt'), 'new\n');
+  commit(repo.dir, 'Intended implementation');
+  const start = statusVerdict(await inspectRun(runDir), 'status');
+  assert.equal(start.stale, false);
+  assert.match(start.next[0], /ghostship review prep --run /);
+  const packet = write(join(runDir, 'packet.json'), '{}\n');
+  const prep = await stage(runDir, 'review-prep', { engine: { artifacts: { packet: await artifactPin(packet) }, expectedPasses: ['P1'] } });
+  await stage(runDir, 'review-gate', {
+    inputs: { repos: prep.inputs.repos, upstream: { 'review-prep': entryPin(prep) } }, engine: { qaRequired: false },
+  });
+  write(packet, '{"changed":true}\n');
+  const tampered = await inspectRun(runDir);
+  assert.deepEqual(tampered.stages['review-prep'].staleReasons, ['ARTIFACT_CHANGED:packet.json']);
+  assert.deepEqual(tampered.stages['review-gate'].staleReasons, ['UPSTREAM_CHANGED:review-prep']);
+  write(packet, '{}\n');
+  write(join(repo.dir, 'new.txt'), 'next\n');
+  commit(repo.dir, 'Change after review');
+  const moved = await inspectRun(runDir);
+  assert.deepEqual(moved.stages['review-prep'].staleReasons, ['HEAD_CHANGED:app']);
+  assert.equal(moved.baseDrift, false);
+  assert.match(computeNext(moved)[0], /ghostship review prep --run /);
+});
+
+test('base drift is separate and vanished refs or checkout produce unknown blockers', async (t) => {
+  const { runDir, repo } = await runFixture(t);
+  gitTest(repo.dir, 'branch', '-f', 'baseline', repo.head);
+  const drift = statusVerdict(await inspectRun(runDir), 'status');
+  assert.equal(drift.baseDrift, true);
+  assert.equal(drift.stale, false);
+  gitTest(repo.dir, 'branch', '-D', 'baseline');
+  assert.equal((await cli(['status', '--run', runDir], 2)).blockers[0].code, 'BASE_REF_UNAVAILABLE');
+  renameSync(repo.dir, repo.dir + '-moved');
+  const missing = await cli(['status', '--run', runDir], 2);
+  assert.equal(missing.block, true);
+  assert.ok(['REPO_UNAVAILABLE', 'HEAD_UNAVAILABLE', 'BASE_REF_UNAVAILABLE'].includes(missing.blockers[0].code));
+});

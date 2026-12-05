@@ -1,0 +1,33 @@
+# Ghostship M0 protocol
+
+## Commands and verdicts
+
+The public commands are `start`, `status`, `next`, `review prep`, `review gate`, `qa prep`, `qa gate`, and `verify`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for operator-produced findings, filter verdicts, dispositions, and QA results.
+
+Every JSON response is one LF-terminated `GateVerdict`.
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `1`. |
+| `run`, `stage`, `profile`, `attempt` | Absolute run directory, command or stage, current profile, and stage attempt. Unavailable identifiers are null. |
+| `outcome`, `block` | `pass`, `fail`, or `unknown`. Both `fail` and `unknown` always block. |
+| `stale`, `staleReasons` | Whether an attestation lost continuity and the reasons. |
+| `baseDrift` | A base ref differs from the base resolved at start. |
+| `warnings`, `blockers` | Diagnostic messages and structured codes. |
+| `inputs`, `checks`, `engine` | Repository revisions, upstream pins, checks and attempt artifacts. Engine details are null when unavailable. |
+| `next` | Runnable command lines or explicit remediation steps. |
+| `durationMs`, `at` | Stage elapsed time in milliseconds and UTC timestamp. |
+
+Exit codes are 0 for an unblocked current result, 1 for a deterministic failure or stale result, and 2 for unknown results, including corrupt or missing journals and CLI usage errors. Unknown takes precedence if a result is also stale.
+
+Profiles can escalate from quick through standard to critical. A critical profile invalidates a prior review pass with undisposed optional findings and a prior verification that skipped QA. An accepted escalation records its reason.
+
+## Ledger and evidence
+
+Runs live at `.ghostship/runs/<UTC timestamp>-<slug>-<4 hex digits>/`. `idea.bin` contains the exact input file bytes. The first `ledger.jsonl` record is `run-init` and records those bytes' SHA-256, the workspace, initial profile, Kit checkout, optional Layer 2 directory, and the repository roots, Git common directories, base refs and starting revisions. Layer 2 uses Kit's `project.json` and the optional sibling `ghostship.json`.
+
+Subsequent records are `profile-escalation` and `stage-attempt`. Each stage records its own revision pins and the hashes of the upstream records and decision artifacts it consumes. The starting HEAD is provenance. Stage attestations become stale when their revisions, upstream evidence, or artifact bytes change. A missing checkout or ref yields an unknown verdict. Base drift compares the live base with the initial base independently of each stage's pins.
+
+Each attempt has a fresh `stages/<stage>/attempt-<n>/` directory. Child stdout, stderr, and invocation metadata live separately under `logs/`. The Kit's JSON artifacts and verification response determine gate outcomes. Its Markdown briefs and reports are for people. A successful verify writes the Kit receipt atomically. Use current `status` to determine whether a saved receipt still applies.
+
+The first record must be complete, and corrupt middle records block inspection. A torn last record exposes only its valid prefix for diagnosis. Ghostship refuses additional writes until the valid prefix is restored. Keep the original file as evidence and restore from a known complete copy or start a new run. One writer operates on a run at a time. If a crashed process leaves `.write-lock/`, confirm the writer exited before removing the empty lock directory.

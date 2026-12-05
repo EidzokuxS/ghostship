@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { blockedVerdict, createVerdict, exitCode } from './lib/gate.mjs';
+import { Blocker, escapeDashes, jsonLine, pathKey } from './lib/platform.mjs';
+import { readRun, runStage, startRun } from './lib/run.mjs';
+
+const str = { type: 'string' };
+const many = { type: 'string', multiple: true };
+const bool = { type: 'boolean' };
+const run = { run: str };
+export const COMMANDS = {
+  start: { workspace: str, idea: str, repo: many, project: str, kit: str, profile: str, slug: str },
+  status: { ...run, profile: str, reason: str },
+  next: run,
+  review: {
+    prep: { ...run, model: str, 'mr-desc': str, delta: bool, prior: str, 'rebased-from': str, escalate: str,
+      'force-system': bool, 'allow-large': bool },
+    gate: { ...run, findings: many, filter: str, disposition: str },
+  },
+  qa: {
+    prep: { ...run, risks: str, retest: str, 'mr-desc': str },
+    gate: { ...run, results: str, risks: str, prev: str, escalate: bool },
+  },
+  verify: { ...run, 'qa-run': str, 'skip-qa': str, waiver: str, 'visual-approval': str },
+};
+
+const usage = [
+  'ghostship start --idea <file> --repo <id>=<absPath>@<baseRef> [--repo ...] [--workspace <dir>]',
+  '                [--project <dir>] [--kit <dir>] [--profile quick|standard|critical] [--slug <name>]',
+  'ghostship status --run <absRunDir> [--profile <higher-profile> --reason <reason>]',
+  'ghostship next --run <absRunDir>',
+  'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
+  '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
+  'ghostship review gate --run <absRunDir> --findings <file> [--findings ...] [--filter <file>] [--disposition <file>]',
+  'ghostship qa prep --run <absRunDir> [--risks <file>] [--retest <qa-final.json>] [--mr-desc <file>]',
+  'ghostship qa gate --run <absRunDir> --results <file> [--risks <file>] [--prev <qa-final.json>] [--escalate]',
+  'ghostship verify --run <absRunDir> [--qa-run <qaDir> | --skip-qa <reason>] [--waiver <file>] [--visual-approval <file>]',
+  'Every command accepts --json.',
+].join('\n');
+
+function required(values, name) {
+  const value = values[name];
+  if (!value || Array.isArray(value) && (!value.length || value.some((entry) => !entry.trim())) ||
+      typeof value === 'string' && !value.trim()) {
+    throw new Blocker('CLI_USAGE', 'Supply --' + name + '.');
+  }
+}
+
+async function main() {
+  const jsonMode = process.argv.includes('--json');
+  const args = process.argv.slice(2).filter((arg) => arg !== '--json');
+  const command = args.shift();
+  let stage = command ?? 'cli';
+  let values;
+  let verdict;
+  try {
+    if (command === undefined || command === '--help') {
+      if (args.length || (!command && jsonMode)) throw new Blocker('CLI_USAGE', 'Choose a command.');
+      if (!jsonMode) { console.log(usage); return; }
+      verdict = createVerdict({ stage: 'help', outcome: 'pass', next: usage.split('\n') });
+    } else {
+      if (!Object.hasOwn(COMMANDS, command)) throw new Blocker('CLI_USAGE', 'Unknown command: ' + command);
+      let schema = COMMANDS[command];
+      if (command === 'review' || command === 'qa') {
+        const action = args.shift();
+        if (!Object.hasOwn(schema, action)) throw new Blocker('CLI_USAGE', 'Choose ' + command + ' prep or ' + command + ' gate.');
+        stage += '-' + action;
+        schema = schema[action];
+      }
+      try { ({ values } = parseArgs({ args, options: schema })); }
+      catch (error) { throw new Blocker('CLI_USAGE', error.message); }
+      if (command === 'start') {
+        required(values, 'idea');
+        verdict = await startRun(values);
+      } else {
+        required(values, 'run');
+        if (stage === 'review-gate') required(values, 'findings');
+        if (stage === 'qa-gate') required(values, 'results');
+        verdict = command === 'status' || command === 'next'
+          ? await readRun(stage, values) : await runStage(stage, values);
+      }
+    }
+  } catch (error) {
+    verdict = blockedVerdict(error, { stage, run: values?.run ? resolve(values.run) : null, profile: values?.profile ?? null });
+  }
+  if (jsonMode) process.stdout.write(jsonLine(verdict));
+  else {
+    const outcome = verdict.stale ? 'STALE' : verdict.outcome.toUpperCase();
+    const lines = [
+      ...(stage === 'next' && !verdict.block && !verdict.stale ? [] : [stage + ': ' + outcome + (verdict.run ? ' ' + verdict.run : '')]),
+      ...(verdict.baseDrift ? ['Base ref has moved since start.'] : []),
+      ...verdict.staleReasons, ...verdict.warnings,
+      ...verdict.blockers.map(({ code, message }) => code + ': ' + message), ...verdict.next,
+    ];
+    if (lines.length) process.stdout.write(escapeDashes(lines.join('\n')) + '\n');
+  }
+  process.exitCode = exitCode(verdict);
+}
+
+if (process.argv[1] && pathKey(process.argv[1]) === pathKey(fileURLToPath(import.meta.url))) await main();
