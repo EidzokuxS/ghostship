@@ -7,7 +7,7 @@ import { buildArgv, kitEnvironment } from '../lib/engine.mjs';
 import { inspectRun } from '../lib/gate.mjs';
 import { pathKey, readJson, runNode, sha256 } from '../lib/platform.mjs';
 import { resolveAndPinKit } from '../lib/workspace.mjs';
-import { cli, commit, fixture, gitTest, kitDirectory, repoFixture, root, write } from './helpers.mjs';
+import { briefSpec, buildCli, cli, commit, fixture, frontHalf, gitTest, kitDirectory, repoFixture, root, write } from './helpers.mjs';
 
 const kitDir = kitDirectory();
 
@@ -102,6 +102,8 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
     started = await cli(['start', '--workspace', dir, '--idea', idea, '--project', layer, '--kit', kitDir,
       '--repo', app.spec, '--repo', 'peer=' + companion.dir + '@baseline', '--profile', 'quick']);
     const args = ['review', 'prep', '--run', started.run];
+    assert.equal((await cli(args, 1)).blockers[0].code, 'STAGE_PREREQUISITE');
+    await frontHalf(started.run, { writeSet: [{ ...briefSpec().writeSet[0], repo: 'app' }] });
     for (const flags of [['--delta'], ['--rebased-from', dir]]) {
       assert.equal((await cli([...args, ...flags], 1)).blockers[0].code, 'REVIEW_LINEAGE_REQUIRED');
     }
@@ -110,9 +112,12 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
     if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
   }
   const run = started.run;
-  assert.match(started.next[0], /ghostship review prep/);
+  assert.match(started.next[0], /ghostship brief/);
   assert.equal(prep.engine.stage, 'review-prep');
   assert.ok((await meta(prep)).includes('--no-update'));
+  const description = (await meta(prep)).indexOf('--mr-desc');
+  assert.equal((await meta(prep))[description + 1], join(run, 'brief-promises.md'));
+  assert.equal(prep.inputs.mrDesc.file, join(run, 'brief-promises.md'));
   const packet = await readJson(prep.engine.artifacts.packet.file);
   assert.equal(packet.kitSha, pin.sha);
   assert.deepEqual(packet.repos.map(({ id }) => id), ['application', 'peer']);
@@ -282,6 +287,7 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
   write(join(app.dir, 'value.mjs'), 'export const value = 3;\n');
   const deltaHead = commit(app.dir, 'Follow-up change');
   await cli(['status', '--run', run], 1);
+  assert.match((await buildCli(run)).next[0], /--delta/);
   const delta = await cli(['review', 'prep', '--run', run, '--delta']);
   const followup = await readJson(delta.engine.artifacts.packet.file);
   assert.equal(followup.lineage.parentPacketId, packet.packetId);
@@ -294,6 +300,7 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
   gitTest(app.dir, 'switch', 'main');
   gitTest(app.dir, 'rebase', 'baseline');
   const rebasedHead = gitTest(app.dir, 'rev-parse', 'HEAD');
+  assert.match((await buildCli(run)).next[0], /--rebased-from/);
   const rebased = await cli([...priorArgs, '--rebased-from', previousReview]);
   assert.equal(pathKey((await meta(rebased)).at(-1)), pathKey(previousReview));
   const rebasePacket = await readJson(rebased.engine.artifacts.packet.file);
@@ -310,6 +317,7 @@ test('pinned Kit changes block before execution, and successful exit cannot repl
   const repo = repoFixture(join(dir, 'app'));
   const idea = write(join(dir, 'idea.md'), 'test\n');
   const start = await cli(['start', '--workspace', dir, '--idea', idea, '--repo', repo.spec, '--kit', kit]);
+  await frontHalf(start.run);
   const invalid = await cli(['review', 'prep', '--run', start.run], 2);
   assert.equal(invalid.blockers[0].code, 'INVALID_PACKET');
   write(join(kit, 'cli.mjs'), 'throw new Error("changed");\n');
@@ -327,10 +335,11 @@ async function gatePacket(run, packet, finding) {
   return cli(['review', 'gate', '--run', run, ...findings, ...filter], finding ? 1 : 0);
 }
 
-async function reviewFixture(dir, repo, { layer, finding } = {}) {
+async function reviewFixture(dir, repo, { layer, finding, writeSet } = {}) {
   const idea = write(join(dir, 'idea.md'), 'Check the revised value.\n');
   const { run } = await cli(['start', '--workspace', dir, '--idea', idea, '--kit', kitDir, '--repo', repo.spec,
     ...(layer ? ['--project', layer] : [])]);
+  await frontHalf(run, writeSet && { writeSet });
   const started = await cli(['review', 'prep', '--run', run]);
   const packet = await readJson(started.engine.artifacts.packet.file);
   const review = await gatePacket(run, packet, finding);
@@ -345,13 +354,16 @@ test('QA stays required for binary production files and a later docs-only delta'
   commit(repo.dir, 'Add a binary production asset');
   const layer = join(dir, 'layer');
   write(join(layer, 'project.json'), { qa: { docRef: 'check.md' } });
-  const { run, packet, review } = await reviewFixture(dir, repo, { layer });
+  const { run, packet, review } = await reviewFixture(dir, repo, { layer, writeSet: [
+    ...briefSpec().writeSet, { path: 'asset.png', action: 'create', kind: 'production' },
+  ] });
   assert.equal(packet.prodChangedLines, 0);
   assert.equal(packet.prodChangedFiles, 1);
   assert.equal(review.engine.qaRequired, true);
 
   write(join(repo.dir, 'value.mjs'), 'export const value = 3;\n');
   commit(repo.dir, 'Update production value');
+  await buildCli(run);
   const delta = ['review', 'prep', '--run', run, '--delta'];
   const first = await cli(delta);
   const firstPacket = await readJson(first.engine.artifacts.packet.file);
@@ -360,6 +372,7 @@ test('QA stays required for binary production files and a later docs-only delta'
 
   write(join(repo.dir, 'README.md'), 'The fixture exports 3.\n');
   commit(repo.dir, 'Document fixture behavior');
+  await buildCli(run);
   const second = await cli(delta);
   const secondPacket = await readJson(second.engine.artifacts.packet.file);
   assert.equal(secondPacket.prodChangedLines, 0);

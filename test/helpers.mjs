@@ -64,3 +64,16 @@ export async function cli(args, expected = 0, cwd = root) {
 }
 
 export const kitDirectory = () => resolve(process.env.GHOSTSHIP_REVIEW_KIT || 'R:/NeuroHub/LocalTools/ai-review-kit');
+
+export const briefSpec = (overrides = {}) => ({
+  schema: 1, taskKind: 'feature', outcome: 'Return the revised value.',
+  acceptance: [{ id: 'value', given: 'a consumer', when: 'it reads the value', then: 'it sees the revision' }],
+  writeSet: [{ path: 'value.mjs', action: 'modify', kind: 'production' }], budget: { prodLinesHard: 20 },
+  ...overrides,
+});
+export const buildCli = (run, exit = 0) => cli(['build-gate', '--run', run], exit);
+export async function frontHalf(run, overrides) {
+  const file = write(join(run, 'fixture-brief.json'), briefSpec(overrides));
+  await cli(['brief', '--run', run, '--file', file]);
+  return buildCli(run);
+}

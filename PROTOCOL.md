@@ -2,7 +2,7 @@
 
 ## Commands and verdicts
 
-The public commands are `start`, `status`, `next`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for operator-produced findings, filter verdicts, dispositions, and QA results.
+The public commands are `start`, `status`, `next`, `brief`, `amend`, `build-gate`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for the brief, findings, filter verdicts, dispositions, and QA results.
 
 Every JSON response is one LF-terminated `GateVerdict`.
 
@@ -26,7 +26,9 @@ Profiles can escalate from quick through standard to critical. A critical profil
 
 Runs live at `.ghostship/runs/<UTC timestamp>-<slug>-<4 hex digits>/`. `idea.bin` contains the exact input file bytes. The first `ledger.jsonl` record is `run-init` and records those bytes' SHA-256, the workspace, initial profile, Kit checkout, optional Layer 2 directory, and the repository roots, Git common directories, base refs and starting revisions. Layer 2 uses Kit's `project.json` and the optional sibling `ghostship.json`.
 
-Subsequent records are `profile-escalation` and `stage-attempt`. Each stage records its own revision pins and the hashes of the upstream records and decision artifacts it consumes. The starting HEAD is provenance. Stage attestations become stale when their revisions, upstream evidence, or artifact bytes change. A missing checkout or ref yields an unknown verdict. Base drift compares the live base with the initial base independently of each stage's pins.
+Subsequent records are `profile-escalation` and `stage-attempt`. Each stage records its revisions and the hashes of the upstream records and decision artifacts it consumes. The starting HEAD and the revisions at `brief` and `amend` are provenance. The build, review, QA, and verification attestations become stale when their revisions, upstream evidence, or artifact bytes change. A missing checkout or ref yields an unknown verdict. Base drift compares the live base with the initial base independently of each stage's pins.
+
+The brief locks once it passes. A pending question produces an artifact and a blocking verdict with the next answer command. Passing amendments bind to the initial brief and prior accepted amendment. A rejected amendment leaves the effective scope in place. The build gate attests the effective scope against a clean committed merge-base diff. Its production line count sums additions and deletions. Binary paths count as files with zero lines. Optional check exit codes 0 and 1 map to pass and fail, respectively. Unavailable or inconclusive checks block with an unknown verdict.
 
 Each attempt has a fresh `stages/<stage>/attempt-<n>/` directory. Child stdout, stderr, and invocation metadata live separately under `logs/`. The Kit's JSON artifacts and verification response determine gate outcomes. Its Markdown briefs and reports are for people. A successful verify writes the Kit receipt atomically. Use current `status` to determine whether a saved receipt still applies.
 

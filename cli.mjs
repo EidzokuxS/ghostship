@@ -31,6 +31,9 @@ export const COMMANDS = {
     anonymize: { trials: str, out: str, 'key-out': str, seed: str },
     score: { trials: str, out: str, 'blind-key': str, critic: many, baseline: str, 'require-critics': bool },
   },
+  brief: { ...run, file: str, answer: str, authority: str },
+  amend: { ...run, file: str, 'add-write': many, budget: str, reason: str, approve: bool },
+  'build-gate': run,
 };
 
 const usage = [
@@ -38,6 +41,9 @@ const usage = [
   '                [--project <dir>] [--kit <dir>] [--profile quick|standard|critical] [--slug <name>]',
   'ghostship status --run <absRunDir> [--profile <higher-profile> --reason <reason>]',
   'ghostship next --run <absRunDir>',
+  'ghostship brief --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>])',
+  'ghostship amend --run <absRunDir> (--file <file> | --add-write <repo:path|path> ... [--budget <lines>] --reason <text>) [--approve]',
+  'ghostship build-gate --run <absRunDir>',
   'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
   '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
   'ghostship review gate --run <absRunDir> --findings <file> [--findings ...] [--filter <file>] [--disposition <file>]',

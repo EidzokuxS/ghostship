@@ -1,18 +1,36 @@
 # Ghostship
 
-Ghostship is a local CLI that runs a pinned AI Review Kit against a Git bundle and records review, QA, and verification evidence. M0 requires Node 22.13 or newer, Git, and a clean AI Review Kit checkout at v2.6.4 or newer. It has no runtime packages.
+Ghostship is a local CLI that records implementation scope, checks committed changes, and runs a pinned AI Review Kit against a Git bundle. It requires Node 22.13 or newer, Git, and a clean AI Review Kit checkout at v2.6.4 or newer. It has no runtime packages.
 
 Run `npm link` from this checkout to make `ghostship` available, or use `node /absolute/path/to/ghostship/cli.mjs`.
 
 ```sh
 ghostship start --idea ./idea.md --repo 'app=/absolute/path/to/app@origin/main' --kit /absolute/path/to/review-kit
+ghostship brief --run '<run directory>' --file ./brief.json
+# Implement and commit the declared changes.
+ghostship build-gate --run '<run directory>'
 ghostship status --run '<run directory>'
 ghostship next --run '<run directory>'
 ```
 
 Give each repository a distinct `--repo` ID. The workspace defaults to the current directory and can be set with `--workspace`. Runs go under its `.ghostship/runs/`. If the workspace is in a Git worktree, ignore `.ghostship/` and keep that directory free of tracked files. Review and verification use source repositories read-only.
 
-`next` prints the commands for the current run. Prepare the review packet, produce the requested findings files, then use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+`next` prints the commands for the current run. Once the brief and build gate pass, prepare the review packet, produce the requested findings files, and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+
+## Brief and build gate
+
+```json
+{
+  "schema": 1,
+  "taskKind": "bugfix",
+  "outcome": "Return the persisted value after reload.",
+  "acceptance": [{ "id": "reload", "given": "a saved value", "when": "the app reloads", "then": "the value is restored" }],
+  "writeSet": [{ "path": "src/state.mjs", "action": "modify", "kind": "production" }],
+  "budget": { "prodLinesHard": 40 }
+}
+```
+
+In a bundle, include the run's `repo` ID on each path. Use `brief --answer <id>=<option>` to resolve an open question. After the brief passes, use `amend --add-write <repo:path> --reason <text>` for scope expansion. Larger, risky, and port amendments require `--approve`. Protected paths stay outside the write set. `build-gate` checks the committed change against the effective brief and configured checks. Run it again after changing the commitment or Git range. Review uses the resulting `brief-promises.md` by default.
 
 The default profile is `standard`. Use `--profile quick` or `--profile critical` at start, or escalate an existing run via `ghostship status --run '<run directory>' --profile critical --reason '<reason>'`. Critical review requires a disposition for every optional finding. Critical verification rejects skipped QA.
 
@@ -22,11 +40,13 @@ Pass `--project <dir>` at start to use the Kit's `project.json`. An optional sib
 
 ```json
 {
-  "engine": { "reviewKit": "../review-kit" }
+  "engine": { "reviewKit": "../review-kit" },
+  "riskPaths": ["^src/policy/"],
+  "checks": [{ "id": "tests", "repo": "app", "argv": ["node", "--test"], "timeoutMs": 60000 }]
 }
 ```
 
-Kit resolution is `--kit`, then `GHOSTSHIP_REVIEW_KIT`, then `engine.reviewKit`. Git checkout identity and the Kit version are recorded at start. Ghostship maps repository paths to Layer 2 IDs when available.
+Kit resolution is `--kit`, then `GHOSTSHIP_REVIEW_KIT`, then `engine.reviewKit`. Git checkout identity, Layer 2 configuration bytes, and the Kit version are pinned at start. Ghostship maps repository paths to Layer 2 IDs when available. External checks run without a shell in changed repositories. Omit `repo` to run a check in every changed repository.
 
 ## Benchmark
 

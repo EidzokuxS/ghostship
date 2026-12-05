@@ -6,7 +6,7 @@ import { appendLedger, artifactPin, computeNext, createVerdict, entryPin, escala
   initRun, inspectRun, readLedger, statusVerdict } from '../lib/gate.mjs';
 import { pathKey, sha256 } from '../lib/platform.mjs';
 import { resolveRepos } from '../lib/workspace.mjs';
-import { cli, commit, fixture, gitTest, repoFixture, write } from './helpers.mjs';
+import { briefSpec, buildCli, cli, commit, fixture, frontHalf, gitTest, repoFixture, write } from './helpers.mjs';
 
 async function runFixture(t) {
   const workspace = fixture(t);
@@ -21,11 +21,14 @@ async function runFixture(t) {
 
 async function stage(runDir, name, fields) {
   const { repos, profile, latest } = await inspectRun(runDir);
+  const upstream = name === 'review-prep' ? {
+    brief: entryPin(latest.brief), 'build-gate': entryPin(latest['build-gate']),
+  } : {};
   const entry = {
     kind: 'stage-attempt',
     ...createVerdict({
       run: runDir, profile, stage: name, attempt: (latest[name]?.attempt ?? 0) + 1,
-      outcome: 'pass', inputs: { repos, upstream: {} }, ...fields,
+      outcome: 'pass', inputs: { repos, upstream }, ...fields,
     }),
   };
   await appendLedger(runDir, entry);
@@ -116,6 +119,7 @@ test('a passing verify without both mandatory pins is corrupt', async (t) => {
 
 test('optional QA unknowns surface and a QA attempt without a final can retry its gate', async (t) => {
   const { runDir } = await runFixture(t);
+  await frontHalf(runDir);
   const packet = await artifactPin(write(join(runDir, 'packet.json'), {}));
   await stage(runDir, 'review-prep', { engine: { artifacts: { packet }, expectedPasses: ['P1'] } });
   await stage(runDir, 'review-gate', { engine: { artifacts: await reviewArtifacts(runDir), qaRequired: false } });
@@ -136,6 +140,7 @@ test('optional QA unknowns surface and a QA attempt without a final can retry it
 
 test('profile escalation is monotonic and invalidates a quick pass with open optional findings', async (t) => {
   const { runDir } = await runFixture(t);
+  await frontHalf(runDir);
   const packet = await artifactPin(write(join(runDir, 'packet.json'), {}));
   const prep = await stage(runDir, 'review-prep', { engine: { artifacts: { packet }, expectedPasses: ['P1'] } });
   await stage(runDir, 'review-gate', {
@@ -162,7 +167,8 @@ test('start provenance stays current while stage attestations become stale when 
   commit(repo.dir, 'Intended implementation');
   const start = statusVerdict(await inspectRun(runDir), 'status');
   assert.equal(start.stale, false);
-  assert.match(start.next[0], /ghostship review prep --run /);
+  assert.match(start.next[0], /ghostship brief --run /);
+  await frontHalf(runDir, { writeSet: [...briefSpec().writeSet, { path: 'new.txt', action: 'create', kind: 'production' }] });
   const packet = write(join(runDir, 'packet.json'), '{}\n');
   const prep = await stage(runDir, 'review-prep', { engine: { artifacts: { packet: await artifactPin(packet) }, expectedPasses: ['P1'] } });
   await stage(runDir, 'review-gate', {
@@ -177,9 +183,11 @@ test('start provenance stays current while stage attestations become stale when 
   write(join(repo.dir, 'new.txt'), 'next\n');
   commit(repo.dir, 'Change after review');
   const moved = await inspectRun(runDir);
-  assert.deepEqual(moved.stages['review-prep'].staleReasons, ['HEAD_CHANGED:app']);
+  assert.deepEqual(moved.stages['review-prep'].staleReasons, ['HEAD_CHANGED:app', 'UPSTREAM_CHANGED:build-gate']);
   assert.equal(moved.baseDrift, false);
-  assert.match(computeNext(moved)[0], /ghostship review prep --run /);
+  assert.match(computeNext(moved)[0], /ghostship build-gate --run /);
+  const built = await buildCli(runDir);
+  assert.match(built.next[0], /ghostship review prep --run .*--delta/);
 });
 
 test('base drift is separate and vanished refs or checkout produce unknown blockers', async (t) => {
