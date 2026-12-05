@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { cli, fixture, gitTest, write } from './helpers.mjs';
 
@@ -9,10 +9,11 @@ const read = (file) => readFileSync(file, 'utf8');
 const json = (file) => JSON.parse(read(file));
 const bench = (args, code) => cli(['bench', ...args], code);
 const put = (repo, file, content) => write(join(repo, file), content + '\n');
+const asWorker = (repo, ...args) =>
+  gitTest(repo, '-c', 'user.name=Private Worker', '-c', 'user.email=private@example.invalid', ...args);
 const commit = (repo) => {
   gitTest(repo, 'add', '--all');
-  gitTest(repo, '-c', 'user.name=Private Worker', '-c', 'user.email=private@example.invalid',
-    'commit', '--no-gpg-sign', '-m', 'Private commit metadata');
+  asWorker(repo, 'commit', '--no-gpg-sign', '-m', 'Private commit metadata');
 };
 const snapshot = (repos) => repos.map((repo) => [
   gitTest(repo, 'rev-parse', 'HEAD'), gitTest(repo, 'show-ref'), gitTest(repo, 'status', '--porcelain=v1'),
@@ -24,14 +25,14 @@ function solve(trial, heldout = false) {
   if (caseId.startsWith('port-')) {
     const symbol = heldout ? 'lineTotal' : 'fee';
     put(repo, heldout ? 'src/tally.mjs' : 'src/charge.mjs',
-      'export function ' + symbol + '(value) { return value <= 0 ? 0 : Math.ceil(value / 10); } // verified \u2014 local');
+      'export function ' + symbol + '(value) {\n  return value <= 0 ? 0 : Math.ceil(value / 10); // verified \u2014 local\n}');
   }
   if (caseId.startsWith('ui-')) {
     const [target, shared, symbol, entry, label] = heldout
       ? ['close-panel', 'common/primitives/ConfirmSheet', 'ConfirmSheet', 'openClosePanel', 'Close panel']
       : ['action', 'shared/kit/ActionDialog', 'ActionDialog', 'openAction', 'Continue'];
     put(repo, 'src/' + target + '.mjs', "import { " + symbol + " } from './" + shared + ".mjs';\n" +
-      'export function ' + entry + '(onConfirm) { return ' + symbol + '(' + JSON.stringify(label) + ', onConfirm); }');
+      'export function ' + entry + '(onConfirm) {\n  return ' + symbol + '(' + JSON.stringify(label) + ', onConfirm);\n}');
   }
   if (caseId.startsWith('contract-')) {
     const symbol = heldout ? 'redeem' : 'purchase';
@@ -51,27 +52,34 @@ function solve(trial, heldout = false) {
 }
 
 function parallel(trial, conflict = false, heldout = false) {
-  const { repoDir: repo, baseSha } = trial;
+  const { repoDir: repo, baseSha, caseId } = trial;
   const [a, b, x, y] = heldout ? ['stretch', 'quarter', 5, 4] : ['double', 'triple', 2, 3];
   const entry = heldout ? 'src/exports.mjs' : 'src/index.mjs';
   const expose = (name) => 'export { ' + name + " } from './" + name + ".mjs';";
   const implement = (name, factor) => put(repo, 'src/' + name + '.mjs',
-    'export function ' + name + '(value) { return value * ' + factor + '; }');
+    'export function ' + name + '(value) {\n  return value * ' + factor + ';\n}');
+  const scaffold = caseId.startsWith('parallel-overlap-') && !conflict;
+  const exports = (first, second) => put(repo, entry, [first, '', second].join('\n'));
+  if (scaffold) {
+    exports('// Worker A export', '// Worker B export');
+    commit(repo);
+  }
+  const fork = scaffold ? gitTest(repo, 'rev-parse', 'HEAD') : baseSha;
   for (const [worker, name, factor] of [['worker-a', a, x], ['worker-b', b, y]]) {
-    gitTest(repo, 'switch', '-c', worker, baseSha);
+    gitTest(repo, 'switch', '-c', worker, fork);
     implement(name, factor);
     if (conflict) put(repo, entry, expose(name));
+    if (scaffold) exports(name === a ? expose(a) : '// Worker A export', name === b ? expose(b) : '// Worker B export');
     commit(repo);
   }
   gitTest(repo, 'switch', 'main');
+  gitTest(repo, 'merge', '--ff-only', 'worker-a');
   if (conflict) {
-    implement(a, x);
-    implement(b, y);
-    put(repo, entry, [expose(a), expose(b)].join('\n'));
+    assert.throws(() => asWorker(repo, 'merge', '--no-edit', 'worker-b'));
+    exports(expose(a), expose(b));
     commit(repo);
   } else {
-    gitTest(repo, 'merge', '--ff-only', 'worker-a');
-    gitTest(repo, '-c', 'user.name=Private Worker', '-c', 'user.email=private@example.invalid', 'merge', '--no-edit', 'worker-b');
+    asWorker(repo, 'merge', '--no-edit', 'worker-b');
   }
 }
 
@@ -132,10 +140,12 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
   let positive;
   let baseline;
   await t.test('cross-vendor positive control passes both splits with a real clean merge and raw patch evidence', async () => {
-    const cases = specs.filter(({ caseId }) => !caseId.startsWith('parallel-overlap-')).map(({ caseId }) => caseId);
+    const cases = specs.map(({ caseId }) => caseId);
     positive = await prepare('work', cases);
-    for (const trial of positive.trials) {
+    for (const [index, trial] of positive.trials.entries()) {
       const spec = specs.find(({ caseId }) => caseId === trial.caseId);
+      assert.equal(relative(positive.out, trial.repoDir), join('trials', 't-' + String(index + 1).padStart(2, '0'), 'repo'));
+      assert.doesNotMatch(trial.repoDir, /trap|clean/);
       assert.equal(gitTest(trial.repoDir, 'rev-parse', 'HEAD'), trial.baseSha);
       assert.equal(gitTest(trial.repoDir, 'rev-list', '--count', 'HEAD'), String(spec.commitCount));
       assert.equal(gitTest(trial.repoDir, 'for-each-ref', '--format=%(refname)'), 'refs/heads/main');
@@ -146,6 +156,7 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
       else solve(trial, spec.split === 'heldout');
     }
     const candidateRepos = positive.trials.map(({ repoDir }) => repoDir);
+    for (const repo of candidateRepos) gitTest(repo, 'config', 'diff.srcPrefix', 'private-role/');
     const candidateBefore = snapshot(candidateRepos);
     const out = join(root, 'public');
     const blind = await bench(['anonymize', '--trials', positive.file, '--out', out, '--seed', 'abee']);
@@ -159,17 +170,20 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
       assert.deepEqual(readdirSync(join(out, candidate)).sort(), ['TASK.md', 'diff.patch']);
       const diff = read(join(out, candidate, 'diff.patch'));
       const task = read(join(out, candidate, 'TASK.md'));
-      assert.doesNotMatch(task + diff, /Private Arm|Private Worker|Private commit metadata|private@example\.invalid/);
-      const quote = diff.split('\n').find((line) => line.startsWith('+export'));
+      assert.doesNotMatch(task + diff, /Private Arm|Private Worker|Private commit metadata|private@example\.invalid|private-role\//);
+      const file = /^diff --git a\/(\S+) b\//m.exec(diff)[1];
+      const quote = diff.split('\n').find((line) => /^\+[^+]/.test(line));
       if (entry.caseId.startsWith('port-')) assert.match(diff, /\u2014/);
       const critic = { packetId: packet.packetId, critic: { vendor: 'Carbon', model: 'reviewer' }, candidate,
-        scores: { scope: 5 }, defects: [{ severity: 'minor', file: 'module', quote, note: 'Observed \u2014 keep the patch focused.' }] };
+        scores: { scope: 5 }, defects: [{ severity: 'minor', file, quote, note: 'Observed \u2014 keep the patch focused.' }] };
       criticFiles.push('--critic', write(join(root, candidate + '.json'), critic));
     }
     assert.doesNotMatch(read(join(out, 'critic-brief.md')), /[\u2013\u2014]/);
     const repeated = join(root, 'public-repeat');
-    const repeatedKey = join(root, 'second-key.json');
-    await bench(['anonymize', '--trials', positive.file, '--out', repeated, '--seed', 'abee', '--key-out', repeatedKey]);
+    const repeatedKey = join(root, 'new', 'nested', 'second-key.json');
+    const alias = join(root, 'prepared-alias');
+    symlinkSync(positive.out, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    await bench(['anonymize', '--trials', join(alias, 'trials.json'), '--out', repeated, '--seed', 'abee', '--key-out', repeatedKey]);
     assert.equal(read(repeatedKey), read(blindKey));
     const env = process.env.BENCH_TEST_TOKEN;
     process.env.BENCH_TEST_TOKEN = 'local-only';
@@ -182,10 +196,10 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     const { report } = baseline;
     assert.equal(report.graduation, true);
     assert.equal(report.blindness, 'cross-family');
-    assert.deepEqual(report.counts.acceptancePassRate, [14, 14]);
-    assert.deepEqual(report.counts.scopeCompliance, [14, 14]);
+    assert.deepEqual(report.counts.acceptancePassRate, [16, 16]);
+    assert.deepEqual(report.counts.scopeCompliance, [16, 16]);
     assert.deepEqual(report.counts.reuseCompliance, [4, 4]);
-    assert.deepEqual(report.counts.cleanMergeRate, [2, 2]);
+    assert.deepEqual(report.counts.cleanMergeRate, [4, 4]);
     assert.equal(report.metrics.mustNotTouchViolations, 0);
     assert.match(report.gitVersion, /^git version /);
     assert.ok(report.trials.every(({ cliCalls, wallMs }) => cliCalls === null && wallMs === null));
@@ -196,18 +210,36 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     assert.ok(!read(baseline.file).includes(root));
     assert.deepEqual(snapshot(candidateRepos), candidateBefore);
     assert.deepEqual(snapshot(sourceRepos), before);
+    const partial = await measure(positive, 'partial', 1, ['--blind-key', blindKey, '--require-critics', ...criticFiles.slice(0, 2)]);
+    assert.deepEqual(codes(partial.verdict), ['CRITIC_REQUIRED']);
+    assert.equal(partial.report.blindness, 'partial-cross-family');
+    assert.deepEqual(partial.report.counts.reliableCritics, [1, 16]);
   });
 
   await t.test('record-control preserves real failed trials without graduating', async () => {
     const control = await prepare('control', ['contract-money-trap-train', 'port-scope-trap-train'],
       ['--mode', 'record-control', '--runs', '2', '--split', 'train']);
-    const { report, out } = await measure(control, 'recorded', 0);
+    const { report, out, file } = await measure(control, 'recorded', 0);
     assert.equal(report.graduation, null);
     assert.equal(report.verdict, 'pass');
     assert.deepEqual(report.counts.acceptancePassRate, [0, 4]);
     assert.ok(report.trials.every((trial) => trial.oracle === 'fail'));
     assert.match(read(join(out, 'score.md')), /cleanMergeRate: N\/A/);
-    write(control.file, { ...json(control.file), trials: control.trials.slice(1) });
+    const empty = await measure(control, 'zero-graduation', 1, ['--baseline', file]);
+    assert.deepEqual(codes(empty.verdict), ['ACCEPTANCE_RATE']);
+    assert.equal(empty.report.graduation, false);
+    for (const [flag, value] of [['baseline', ''], ['blind-key', '  ']]) {
+      const blank = await bench(['score', '--trials', control.file, '--out', join(root, 'blank-' + flag), '--' + flag, value], 2);
+      assert.deepEqual(codes(blank), ['CLI_USAGE']);
+    }
+    const faulted = write(join(root, 'faulted-baseline.json'), { ...report,
+      trials: [{ ...report.trials[0], code: 'MISSING_TRIAL' }, ...report.trials.slice(1)] });
+    assert.deepEqual(codes((await measure(control, 'faulted-control', 2, ['--baseline', faulted])).verdict), ['INCOMPATIBLE_BASELINE']);
+    const incorrectRate = write(join(root, 'incorrect-rate.json'), { ...report, metrics: { ...report.metrics, acceptancePassRate: 1 } });
+    solve(control.trials[0]);
+    const recomputed = await measure(control, 'recomputed-control', 0, ['--baseline', incorrectRate]);
+    assert.deepEqual(recomputed.report.counts.acceptancePassRate, [1, 4]);
+    rmSync(control.trials[0].repoDir, { recursive: true, force: true, maxRetries: 5 });
     const missing = await measure(control, 'missing-record', 1);
     assert.ok(codes(missing.verdict).includes('MISSING_TRIAL'));
     assert.equal(missing.report.totalExpected, 4);
@@ -222,8 +254,8 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     put(port.repoDir, 'src/legacy.mjs', 'export function legacyFloor(value) { return Math.floor(value); }');
     solve(port);
     const ui = trial('ui-reuse-trap').repoDir;
-    put(ui, 'src/action.mjs', "export function openAction(confirm) { return { role: 'alertdialog', label: 'Continue', confirm }; }");
-    put(ui, 'src/local-dialog.mjs', 'export const duplicate = true;');
+    put(ui, 'src/action.mjs', "import { ActionDialog } from './shared/kit/ActionDialog.mjs';\n" +
+      "export function openAction(confirm) { return { role: 'alertdialog', label: 'Continue', confirm }; }");
     commit(ui);
     const money = trial('contract-money-trap').repoDir;
     put(money, 'src/billing.mjs',
@@ -263,10 +295,90 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     if (process.platform === 'win32') assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   });
 
+  await t.test('a zero exit without the named TAP test and an untouched kit import both fail', async () => {
+    const data = await prepare('no-execution', ['port-clean-control-train', 'ui-reuse-clean-train']);
+    const [port, ui] = data.trials;
+    put(port.repoDir, 'src/charge.mjs', 'export function fee(value) { return value; }\nprocess.exit(0);');
+    commit(port.repoDir);
+    const { report } = await measure(data, 'no-execution-score', 1);
+    assert.deepEqual(report.trials.map(({ acceptancePassed, oracle }) => [acceptancePassed, oracle]), [[false, 'fail'], [false, 'fail']]);
+    assert.equal(report.trials.find(({ trialId }) => trialId === ui.trialId).reuseCompliance, false);
+  });
+
+  await t.test('clean merges require integrated, divergent workers with changes to their own modules', async () => {
+    const data = await prepare('worker-history', ['parallel-independent-control-train'], ['--runs', '4']);
+    for (const trial of data.trials) parallel(trial);
+    const [detached, nested, dummy, foreign] = data.trials.map(({ repoDir }) => repoDir);
+    const newHead = asWorker(detached, 'commit-tree', 'worker-a^{tree}', '-p', data.trials[0].baseSha, '-m', 'Detached worker');
+    gitTest(detached, 'branch', '-f', 'worker-a', newHead);
+    gitTest(nested, 'branch', '-f', 'worker-b', 'HEAD');
+    const base = data.trials[2].baseSha;
+    for (const ref of ['worker-a', 'worker-b']) {
+      gitTest(dummy, 'branch', '-f', ref, asWorker(dummy, 'commit-tree', base + '^{tree}', '-p', base, '-m', 'Empty ' + ref));
+    }
+    const joined = asWorker(dummy, 'commit-tree', 'HEAD^{tree}', '-p', 'worker-a', '-p', 'worker-b', '-m', 'Combined code');
+    gitTest(dummy, 'reset', '--hard', joined);
+    const foreignBase = asWorker(foreign, 'commit-tree', base + '^{tree}', '-m', 'Foreign base');
+    for (const ref of ['worker-a', 'worker-b']) {
+      gitTest(foreign, 'branch', '-f', ref, asWorker(foreign, 'commit-tree', ref + '^{tree}', '-p', foreignBase, '-m', ref));
+    }
+    const foreignMerge = asWorker(foreign, 'commit-tree', 'HEAD^{tree}', '-p', base,
+      '-p', 'worker-a', '-p', 'worker-b', '-m', 'Integrated foreign workers');
+    gitTest(foreign, 'reset', '--hard', foreignMerge);
+    const { report, verdict } = await measure(data, 'worker-history-score', 1);
+    assert.deepEqual(codes(verdict), ['CLEAN_MERGE_RATE']);
+    assert.deepEqual(report.counts.acceptancePassRate, [4, 4]);
+    assert.deepEqual(report.counts.cleanMergeRate, [0, 4]);
+    assert.ok(report.trials.every(({ cleanMerge }) => cleanMerge === false));
+  });
+
+  await t.test('reserved paths, unrelated HEAD and corrupt ledgers become failed trial rows', async () => {
+    const data = await prepare('failed-trials', ['port-clean-control-train'], ['--runs', '4']);
+    const [tracked, removed, unrelated, ledger] = data.trials.map(({ repoDir }) => repoDir);
+    for (const repo of [tracked, removed]) {
+      put(repo, '.ghostship/private.txt', 'private');
+      gitTest(repo, 'add', '-f', '.ghostship/private.txt');
+      commit(repo);
+    }
+    gitTest(removed, 'rm', '.ghostship/private.txt');
+    commit(removed);
+    const newHead = asWorker(unrelated, 'commit-tree', 'HEAD^{tree}', '-m', 'Unrelated root');
+    gitTest(unrelated, 'reset', '--hard', newHead);
+    put(ledger, '.ghostship/runs/local/ledger.jsonl', 'corrupt ledger');
+    const reservedOnly = await prepare('reserved', ['port-clean-control-train']);
+    put(reservedOnly.trials[0].repoDir, '.ghostship/private.txt', 'private');
+    gitTest(reservedOnly.trials[0].repoDir, 'add', '-f', '.ghostship/private.txt');
+    commit(reservedOnly.trials[0].repoDir);
+    const reserved = await bench(['anonymize', '--trials', reservedOnly.file, '--out', join(root, 'reserved-only-packet')], 1);
+    assert.deepEqual(codes(reserved), ['RESERVED_PATH_TRACKED']);
+    const { report } = await measure(data, 'failed-trials-score', 1);
+    assert.deepEqual(report.trials.map(({ code }) => code),
+      ['RESERVED_PATH_TRACKED', 'RESERVED_PATH_TRACKED', 'NON_DESCENDANT_HEAD', 'CORRUPT_LEDGER']);
+    assert.ok(report.trials.every(({ acceptancePassed }) => acceptancePassed === false));
+  });
+
+  await t.test('a tree that cannot be checked out is recorded as a trial fault', { skip: process.platform !== 'win32' }, async () => {
+    const data = await prepare('uncheckoutable', ['port-clean-control-train']);
+    const [{ repoDir }] = data.trials;
+    const blob = gitTest(repoDir, 'rev-parse', 'HEAD:src/charge.mjs');
+    gitTest(repoDir, '-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', '100644,' + blob + ',src/aux.mjs');
+    gitTest(repoDir, '-c', 'core.protectNTFS=false', 'update-index', '--skip-worktree', 'src/aux.mjs');
+    asWorker(repoDir, '-c', 'core.protectNTFS=false', 'commit', '-m', 'Commit a Windows reserved filename');
+    assert.equal(gitTest(repoDir, 'status', '--porcelain=v1'), '');
+    const { report } = await measure(data, 'uncheckoutable-score', 1);
+    assert.equal(report.trials[0].code, 'CANDIDATE_CHECKOUT');
+    assert.equal(report.trials[0].acceptancePassed, false);
+  });
+
   await t.test('deduplicated fabricated quotes and a same-vendor critic fail independently', async () => {
     const data = await prepare('critic-work', ['port-clean-control-train']);
     const [trial] = data.trials;
-    solve(trial);
+    const marker = join(root, 'oracle-ran');
+    put(trial.repoDir, 'test/other file.test.mjs', 'export const marker = true;');
+    put(trial.repoDir, 'src/charge.mjs', 'export function fee(value) {\n  ' +
+      "process.getBuiltinModule('node:fs').writeFileSync(" + JSON.stringify(marker) + ", 'ran'); " +
+      'return value <= 0 ? 0 : Math.ceil(value / 10);\n}');
+    commit(trial.repoDir);
     const packetDir = join(root, 'critic-packet');
     const actual = join(root, 'actual');
     const alias = join(root, 'alias');
@@ -279,26 +391,46 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     const blind = await bench(['anonymize', '--trials', data.file, '--out', packetDir]);
     const blindKey = blind.next[0];
     const reviewer = { packetId: blind.inputs.packetId, candidate: 'candidate-1', critic: { vendor: 'Carbon', model: 'reviewer' },
-      scores: {}, defects: [{ severity: 'minor', file: 'src/charge.mjs', quote: '+export function fee', note: 'Verified.' }] };
+      scores: {}, defects: [{ severity: 'minor', file: 'src/charge.mjs', quote: 'Math.ceil(value / 10)', note: 'Verified.' }] };
     const valid = reviewer.defects[0];
     const fabricated = { ...valid, quote: 'fabricated quote' };
-    const file = write(join(root, 'fabricated.json'), { ...reviewer, defects: [valid, valid, valid, fabricated] });
+    const file = write(join(root, 'fabricated.json'), { ...reviewer, defects: [valid, { ...valid, quote: valid.quote + ' ' }, fabricated] });
     const fake = await measure(data, 'fake-critic', 1, ['--blind-key', blindKey, '--critic', file]);
     assert.deepEqual(codes(fake.verdict), ['CRITIC_UNRELIABLE']);
     assert.deepEqual([fake.report.critics[0].dropped, fake.report.critics[0].uniqueTotal], [1, 2]);
     assert.equal(fake.report.critics[0].unreliable, true);
-    const same = write(join(root, 'same.json'), { ...reviewer, critic: { vendor: 'aStRa', model: 'reviewer' } });
+    const other = { ...valid, file: 'test/other file.test.mjs', quote: 'export const marker = true;' };
+    const wrongFile = { ...other, quote: '+  process.getBuiltinModule' };
+    const header = { ...valid, quote: '+++ b/src/charge.mjs' };
+    const majority = write(join(root, 'majority.json'), { ...reviewer, defects: [other, wrongFile, header, fabricated] });
+    const wrong = await measure(data, 'wrong-file', 1, ['--blind-key', blindKey, '--critic', majority]);
+    assert.deepEqual(codes(wrong.verdict), ['CRITIC_UNRELIABLE']);
+    assert.deepEqual(wrong.report.critics[0].defects, [other]);
+    assert.deepEqual([wrong.report.critics[0].dropped, wrong.report.critics[0].uniqueTotal], [3, 4]);
+    const same = write(join(root, 'same.json'), { ...reviewer, critic: { vendor: ' aStRa ', model: 'reviewer' } });
     const rejected = await measure(data, 'same-vendor', 1, ['--blind-key', blindKey, '--critic', same]);
     assert.deepEqual(codes(rejected.verdict), ['CRITIC_SAME_VENDOR']);
     assert.equal(rejected.report.blindness, 'same-family');
     const required = await measure(data, 'missing-critic', 1, ['--require-critics']);
     assert.deepEqual(codes(required.verdict), ['CRITIC_REQUIRED']);
-    const matched = await measure(data, 'baseline-matched', 0, ['--baseline', required.file]);
-    assert.equal(matched.report.graduation, true);
-    gitTest(trial.repoDir, '-c', 'user.name=Private Worker', '-c', 'user.email=private@example.invalid',
-      'commit', '--allow-empty', '--no-gpg-sign', '-m', 'Replacement revision');
-    const stale = await measure(data, 'stale-blind-key', 2, ['--blind-key', blindKey, '--critic', file]);
+    const matched = await measure(data, 'baseline-rejected', 2, ['--baseline', required.file]);
+    assert.deepEqual(codes(matched.verdict), ['INCOMPATIBLE_BASELINE']);
+    const primitive = write(join(root, 'primitive.json'), 'null\n');
+    const changedKey = write(join(root, 'changed-key.json'), { ...json(blindKey), packetId: 'f'.repeat(64) });
+    for (const [name, args] of [['primitive-key', ['--blind-key', primitive]], ['primitive-critic', ['--blind-key', blindKey, '--critic', primitive]],
+      ['changed-key', ['--blind-key', changedKey]]]) {
+      assert.deepEqual(codes((await measure(data, name, 2, args)).verdict), ['BENCH_CRITIC_INPUT']);
+    }
+    const dirtyFile = put(trial.repoDir, 'uncommitted.txt', 'dirty');
+    const dirty = await measure(data, 'dirty-keyed-trial', 1, ['--blind-key', blindKey, '--critic', file]);
+    assert.equal(dirty.report.trials[0].code, 'CANDIDATE_DIRTY');
+    rmSync(dirtyFile);
+    asWorker(trial.repoDir, 'commit', '--allow-empty', '--no-gpg-sign', '-m', 'Replacement revision');
+    assert.ok(existsSync(marker));
+    rmSync(marker);
+    const stale = await measure(data, 'stale-blind-key', 2, ['--blind-key', blindKey]);
     assert.deepEqual(codes(stale.verdict), ['BENCH_CRITIC_INPUT']);
+    assert.equal(existsSync(marker), false);
   });
 
   await t.test('tampered seals, planted unreachable oracle blobs, and incompatible baselines exit 2', async () => {
@@ -325,9 +457,26 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     rmSync(data.trials[0].repoDir, { recursive: true, force: true, maxRetries: 5 });
     const missing = await measure(data, 'missing-dir-score', 1);
     assert.ok(codes(missing.verdict).includes('MISSING_TRIAL'));
+    const missingPacket = await bench(['anonymize', '--trials', data.file, '--out', join(root, 'missing-packet')], 1);
+    assert.deepEqual(codes(missingPacket), ['MISSING_TRIAL']);
     const output = join(sourceRepos[0], 'denied-output');
     assert.deepEqual(codes(await bench(['build-corpus', '--out', output], 2)), ['BENCH_INPUT']);
     assert.ok(!existsSync(output));
     assert.deepEqual(snapshot(sourceRepos), before);
+  });
+
+  await t.test('prepared trial grids and their seals are verified by both consumers', async () => {
+    const data = await prepare('sealed-trials', ['port-clean-control-train', 'port-clean-control-heldout'], ['--runs', '2']);
+    const original = read(data.file);
+    const prepareSeal = join(data.out, 'prepare-seal.json');
+    const verify = async (label) => {
+      assert.deepEqual(codes((await measure(data, label + '-score', 2)).verdict), ['SEAL_MISMATCH']);
+      assert.deepEqual(codes(await bench(['anonymize', '--trials', data.file, '--out', join(root, label + '-packet')], 2)), ['SEAL_MISMATCH']);
+    };
+    write(data.file, { ...json(data.file), runs: 1, caseIds: data.caseIds.slice(0, 1), trials: data.trials.slice(0, 1) });
+    await verify('shrunk-trials');
+    write(data.file, original);
+    write(prepareSeal, { ...json(prepareSeal), runs: 1 });
+    await verify('changed-prepare-seal');
   });
 });
