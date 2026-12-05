@@ -32,6 +32,14 @@ async function stage(runDir, name, fields) {
   return entry;
 }
 
+async function reviewArtifacts(runDir) {
+  const artifacts = {};
+  for (const [key, file] of Object.entries({ packet: 'review-packet.json', reviewFinal: 'final.json', risks: 'risks.json' })) {
+    artifacts[key] = await artifactPin(write(join(runDir, file), {}));
+  }
+  return artifacts;
+}
+
 test('verdict truth table and exact envelope', () => {
   for (const [outcome, stale, code, block] of [
     ['pass', false, 0, false], ['pass', true, 1, false],
@@ -88,12 +96,51 @@ test('line one and middle corruption fail closed in the CLI', async (t) => {
   }
 });
 
+test('a passing verify without both mandatory pins is corrupt', async (t) => {
+  const { runDir, file } = await runFixture(t);
+  const prefix = readFileSync(file, 'utf8');
+  const { reviewFinal } = await reviewArtifacts(runDir);
+  const receipt = await artifactPin(write(join(runDir, 'ship-receipt.json'), {}));
+  for (const [inputPin, receiptPin] of [[undefined, receipt], [reviewFinal, undefined],
+    [{ ...reviewFinal, sha256: 'invalid' }, receipt]]) {
+    const { repos } = await inspectRun(runDir);
+    await stage(runDir, 'verify', {
+      inputs: { repos, upstream: {}, reviewFinal: inputPin }, engine: { artifacts: { receipt: receiptPin } },
+    });
+    const blocked = await cli(['status', '--run', runDir], 2);
+    assert.equal(blocked.outcome, 'unknown');
+    assert.equal(blocked.blockers[0].code, 'CORRUPT_LEDGER');
+    writeFileSync(file, prefix);
+  }
+});
+
+test('optional QA unknowns surface and a QA attempt without a final can retry its gate', async (t) => {
+  const { runDir } = await runFixture(t);
+  const packet = await artifactPin(write(join(runDir, 'packet.json'), {}));
+  await stage(runDir, 'review-prep', { engine: { artifacts: { packet }, expectedPasses: ['P1'] } });
+  await stage(runDir, 'review-gate', { engine: { artifacts: await reviewArtifacts(runDir), qaRequired: false } });
+  const charter = await artifactPin(write(join(runDir, 'qa-charter.json'), {}));
+  await stage(runDir, 'qa-prep', { engine: { artifacts: { charter } } });
+  const qaFinal = await artifactPin(write(join(runDir, 'qa-final.json'), { verdict: 'FAIL' }));
+  await stage(runDir, 'qa-gate', { outcome: 'fail', engine: { artifacts: { qaFinal } } });
+  await stage(runDir, 'qa-gate', { outcome: 'unknown', blockers: [{ code: 'MISSING_QA_FINAL' }] });
+  const status = await cli(['status', '--run', runDir], 2);
+  assert.equal(status.block, true);
+  assert.equal(status.blockers[0].code, 'MISSING_QA_FINAL');
+  assert.match(status.next[0], /ghostship qa gate .*--results/);
+  await stage(runDir, 'qa-prep', { outcome: 'fail', blockers: [{ code: 'QA_PREP_FAILED' }] });
+  const retry = await cli(['status', '--run', runDir], 2);
+  assert.match(retry.next[0], /ghostship qa prep /);
+  assert.ok(retry.next.every((line) => !line.includes('--retest')));
+});
+
 test('profile escalation is monotonic and invalidates a quick pass with open optional findings', async (t) => {
   const { runDir } = await runFixture(t);
-  const prep = await stage(runDir, 'review-prep', { engine: { expectedPasses: ['P1'] } });
+  const packet = await artifactPin(write(join(runDir, 'packet.json'), {}));
+  const prep = await stage(runDir, 'review-prep', { engine: { artifacts: { packet }, expectedPasses: ['P1'] } });
   await stage(runDir, 'review-gate', {
     inputs: { repos: prep.inputs.repos, upstream: { 'review-prep': entryPin(prep) } },
-    engine: { undisposedOptional: 1 },
+    engine: { artifacts: await reviewArtifacts(runDir), undisposedOptional: 1 },
   });
   assert.throws(() => escalateProfile('critical', 'quick', 'requested'), { code: 'PROFILE_DOWNGRADE' });
   assert.throws(() => escalateProfile('quick', 'critical'), { code: 'PROFILE_REASON_REQUIRED' });
@@ -101,7 +148,12 @@ test('profile escalation is monotonic and invalidates a quick pass with open opt
   assert.deepEqual(result.staleReasons, ['PROFILE_ESCALATED']);
   assert.match(result.next[0], /ghostship review gate --run .*--disposition/);
   assert.equal((await inspectRun(runDir)).profile, 'critical');
-  assert.equal((await cli(['status', '--run', runDir, '--profile', 'quick', '--reason', 'Lower'], 1)).blockers[0].code, 'PROFILE_DOWNGRADE');
+  const downgrade = await cli(['status', '--run', runDir, '--profile', 'quick', '--reason', 'Lower'], 1);
+  assert.equal(downgrade.blockers[0].code, 'PROFILE_DOWNGRADE');
+  assert.equal(downgrade.profile, 'critical');
+  const invalid = await cli(['status', '--run', runDir, '--profile', 'invalid'], 2);
+  assert.equal(invalid.blockers[0].code, 'INVALID_PROFILE');
+  assert.equal(invalid.profile, 'critical');
 });
 
 test('start provenance stays current while stage attestations become stale when HEAD or upstream changes', async (t) => {
@@ -114,7 +166,8 @@ test('start provenance stays current while stage attestations become stale when 
   const packet = write(join(runDir, 'packet.json'), '{}\n');
   const prep = await stage(runDir, 'review-prep', { engine: { artifacts: { packet: await artifactPin(packet) }, expectedPasses: ['P1'] } });
   await stage(runDir, 'review-gate', {
-    inputs: { repos: prep.inputs.repos, upstream: { 'review-prep': entryPin(prep) } }, engine: { qaRequired: false },
+    inputs: { repos: prep.inputs.repos, upstream: { 'review-prep': entryPin(prep) } },
+    engine: { artifacts: await reviewArtifacts(runDir), qaRequired: false },
   });
   write(packet, '{"changed":true}\n');
   const tampered = await inspectRun(runDir);

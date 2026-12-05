@@ -1,23 +1,30 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { COMMANDS } from '../cli.mjs';
-import { gitTest, root } from './helpers.mjs';
+import { root } from './helpers.mjs';
 
 const lib = readdirSync(join(root, 'lib'), { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
-const sources = [join(root, 'cli.mjs'), ...lib];
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+const tracked = git('ls-files', '-z').split('\0').filter(Boolean);
+const sources = tracked.filter((file) => !file.startsWith('test/') && /\.[cm]?js$/.test(file))
+  .map((file) => join(root, file));
 const read = (file) => readFileSync(file, 'utf8');
 
 test('public CLI and dependency and size budgets', () => {
   const pkg = JSON.parse(read(join(root, 'package.json')));
-  assert.equal(pkg.dependencies, undefined);
+  for (const key of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.deepEqual(Object.keys(pkg[key] ?? {}), [], key);
+  }
   assert.deepEqual(Object.keys(COMMANDS), ['start', 'status', 'next', 'review', 'qa', 'verify']);
   const banned = ['complete', 'feedback', 'retrospective', 'unlock', 'maintenance', 'daemon'];
   assert.ok(banned.every((verb) => !Object.hasOwn(COMMANDS, verb)));
   assert.ok(lib.length <= 14, lib.length);
-  assert.ok(read(sources[0]).split('\n').length - 1 <= 200);
+  const cli = read(join(root, 'cli.mjs'));
+  assert.ok(cli.split('\n').length - Number(cli.endsWith('\n')) <= 200);
   const loc = sources.flatMap((file) => read(file).split('\n'))
     .filter((line) => /\S/.test(line) && !/^\s*(?:\/\/|\/\*|\*|#!)/.test(line)).length;
   assert.ok(loc <= 3000, loc);
@@ -38,11 +45,11 @@ test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', 
 });
 
 test('tracked files have LF bytes and contain no disallowed dashes', () => {
-  const tracked = gitTest(root, 'ls-files', '-z').split('\0').filter(Boolean);
   assert.ok(tracked.includes('.gitattributes'));
   assert.equal(read(join(root, '.gitattributes')), '* text=auto eol=lf\n');
   for (const file of tracked) {
-    const content = read(join(root, file));
-    assert.doesNotMatch(content, /[\u2013\u2014\r]/, file);
+    const indexed = git('show', ':' + file);
+    assert.doesNotMatch(indexed, /[\u2013\u2014\r]/, 'index: ' + file);
+    assert.doesNotMatch(read(join(root, file)), /[\u2013\u2014\r]/, 'working tree: ' + file);
   }
 });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkWorkspaceIgnore, loadLayer2, parseRepoSpec, resolveAndPinKit, resolveRepos } from '../lib/workspace.mjs';
-import { pathKey, readJson } from '../lib/platform.mjs';
+import { pathKey, readJson, sha256 } from '../lib/platform.mjs';
 import { cli, commit, fixture, gitTest, repoFixture, write } from './helpers.mjs';
 
 test('repo specifications split at the first equals and the last at sign', (t) => {
@@ -103,6 +103,39 @@ test('the CLI emits a single dash-safe verdict for usage and invalid configurati
   assert.equal((await cli(['status'], 2)).blockers[0].code, 'CLI_USAGE');
   assert.equal((await cli(['status', '--bad\u2013flag'], 2)).blockers[0].code, 'CLI_USAGE');
   assert.equal((await cli(['start', '--idea', 'idea.md', '--project', dirnameForInvalidConfig(dir)], 2)).outcome, 'unknown');
+});
+
+test('explicit Layer 2 paths must exist and initialized projects cannot disappear', async (t) => {
+  const dir = fixture(t);
+  const repo = repoFixture(join(dir, 'app'));
+  const kit = repoFixture(join(dir, 'kit')).dir;
+  write(join(kit, 'cli.mjs'), 'console.log("AI Review Kit v2.6.4");\n');
+  commit(kit, 'Kit command');
+  const idea = write(join(dir, 'idea.md'), 'Check the layer.\n');
+  const start = ['start', '--workspace', dir, '--idea', idea, '--kit', kit, '--repo', repo.spec];
+  for (const project of [join(dir, 'missing'), dir, idea]) {
+    assert.equal((await cli([...start, '--project', project], 1)).blockers[0].code, 'INVALID_LAYER2');
+  }
+  const invalid = await cli([...start, '--profile', 'whatever'], 2);
+  assert.equal(invalid.blockers[0].code, 'INVALID_PROFILE');
+  assert.equal(invalid.profile, null);
+  const layer = join(dir, 'layer');
+  const ghostship = write(join(layer, 'ghostship.json'), {});
+  const kitOnly = await cli([...start, '--project', layer]);
+  assert.equal(JSON.parse(readFileSync(join(kitOnly.run, 'ledger.jsonl'), 'utf8')).hasProject, false);
+  const project = write(join(layer, 'project.json'), { qa: { docRef: 'check.md' } });
+  const run = (await cli([...start, '--project', layer])).run;
+  const init = JSON.parse(readFileSync(join(run, 'ledger.jsonl'), 'utf8'));
+  assert.equal(init.hasProject, true);
+  for (const [pin, file] of [[init.projectPin, project], [init.ghostshipPin, ghostship]]) {
+    assert.equal(pathKey(pin.file), pathKey(file));
+    assert.equal(pin.sha256, sha256(readFileSync(file)));
+  }
+  unlinkSync(project);
+  for (const stage of [['status'], ['review', 'prep']]) {
+    const blocked = await cli([...stage, '--run', run], 1);
+    assert.equal(blocked.blockers[0].code, 'LAYER2_MISSING');
+  }
 });
 
 function dirnameForInvalidConfig(dir) {

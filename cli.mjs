@@ -20,7 +20,7 @@ export const COMMANDS = {
     gate: { ...run, findings: many, filter: str, disposition: str },
   },
   qa: {
-    prep: { ...run, risks: str, retest: str, 'mr-desc': str },
+    prep: { ...run, risks: str, retest: str },
     gate: { ...run, results: str, risks: str, prev: str, escalate: bool },
   },
   verify: { ...run, 'qa-run': str, 'skip-qa': str, waiver: str, 'visual-approval': str },
@@ -34,7 +34,7 @@ const usage = [
   'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
   '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
   'ghostship review gate --run <absRunDir> --findings <file> [--findings ...] [--filter <file>] [--disposition <file>]',
-  'ghostship qa prep --run <absRunDir> [--risks <file>] [--retest <qa-final.json>] [--mr-desc <file>]',
+  'ghostship qa prep --run <absRunDir> [--risks <file>] [--retest <qa-final.json>]',
   'ghostship qa gate --run <absRunDir> --results <file> [--risks <file>] [--prev <qa-final.json>] [--escalate]',
   'ghostship verify --run <absRunDir> [--qa-run <qaDir> | --skip-qa <reason>] [--waiver <file>] [--visual-approval <file>]',
   'Every command accepts --json.',
@@ -83,7 +83,7 @@ async function main() {
       }
     }
   } catch (error) {
-    verdict = blockedVerdict(error, { stage, run: values?.run ? resolve(values.run) : null, profile: values?.profile ?? null });
+    verdict = blockedVerdict(error, { stage, run: values?.run ? resolve(values.run) : null });
   }
   if (jsonMode) process.stdout.write(jsonLine(verdict));
   else {
