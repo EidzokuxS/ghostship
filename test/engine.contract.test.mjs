@@ -7,7 +7,8 @@ import { buildArgv, kitEnvironment } from '../lib/engine.mjs';
 import { inspectRun } from '../lib/gate.mjs';
 import { pathKey, readJson, runNode, sha256 } from '../lib/platform.mjs';
 import { resolveAndPinKit } from '../lib/workspace.mjs';
-import { briefSpec, buildCli, cli, commit, fixture, frontHalf, gitTest, kitDirectory, repoFixture, root, write } from './helpers.mjs';
+import { briefSpec, buildCli, cli, commit, contractCli, contractSpec, criticSpec, fixture, frontHalf, gitTest,
+  kitDirectory, repoFixture, root, write } from './helpers.mjs';
 
 const kitDir = kitDirectory();
 
@@ -166,7 +167,11 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
 
   const critical = await cli(['status', '--run', run, '--profile', 'critical', '--reason', 'Additional release risk.'], 1);
   assert.ok(critical.staleReasons.includes('PROFILE_ESCALATED'));
-  assert.match(critical.next[0], /--filter .*--disposition /);
+  assert.match(critical.next[0], /ghostship contract .*--critic/);
+  const input = write(join(run, 'inputs', 'contract.json'), contractSpec({ repo: 'app', path: 'value.mjs', symbol: 'value' }));
+  const contract = await contractCli(run, input, write(join(run, 'inputs', 'critic.json'), criticSpec(input)));
+  assert.match(contract.next[0], /--filter .*--disposition /);
+  assert.equal((await inspectRun(run)).stages['review-prep'].attempt, prep.attempt);
   const undisposed = await cli([...review, ...findings, '--filter', filter], 1);
   assert.equal(undisposed.blockers[0].code, 'CRITICAL_UNDISPOSED_OPTIONAL');
   const disposition = write(join(run, 'inputs', 'disposition.json'), [{ id: finding.id,
@@ -254,6 +259,7 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
   assert.equal(qaResult.escalated, true);
   assert.equal(qaResult.previousQaSha256, sha256(readFileSync(previous)));
   const verified = await cli(['verify', '--run', run, '--qa-run', dirname(qaPass.engine.artifacts.qaFinal.file)]);
+  assert.equal(verified.inputs.upstream.contract.attempt, contract.attempt);
   const argv = await meta(verified);
   assert.ok(argv.includes('--qa-run'));
   assert.ok(!argv.includes('--no-update'));

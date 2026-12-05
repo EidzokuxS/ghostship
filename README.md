@@ -7,6 +7,7 @@ Run `npm link` from this checkout to make `ghostship` available, or use `node /a
 ```sh
 ghostship start --idea ./idea.md --repo 'app=/absolute/path/to/app@origin/main' --kit /absolute/path/to/review-kit
 ghostship brief --run '<run directory>' --file ./brief.json
+# For a required contract, run ghostship contract with the flags below before coding.
 # Implement and commit the declared changes.
 ghostship build-gate --run '<run directory>'
 ghostship status --run '<run directory>'
@@ -15,7 +16,7 @@ ghostship next --run '<run directory>'
 
 Give each repository a distinct `--repo` ID. The workspace defaults to the current directory and can be set with `--workspace`. Runs go under its `.ghostship/runs/`. If the workspace is in a Git worktree, ignore `.ghostship/` and keep that directory free of tracked files. Review and verification use source repositories read-only.
 
-`next` prints the commands for the current run. Once the brief and build gate pass, prepare the review packet, produce the requested findings files, and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+`next` prints the commands for the current run. Review preparation requires a passing brief, build gate, and any required contract. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
 
 ## Brief and build gate
 
@@ -33,6 +34,30 @@ Give each repository a distinct `--repo` ID. The workspace defaults to the curre
 In a bundle, include the run's `repo` ID on each path. Use `brief --answer <id>=<option>` to resolve an open question. After the brief passes, use `amend --add-write <repo:path> --reason <text>` for scope expansion. Larger, risky, and port amendments require `--approve`. Protected paths stay outside the write set. `build-gate` checks the committed change against the effective brief and configured checks. Run it again after changing the commitment or Git range. Review uses the resulting `brief-promises.md` by default.
 
 The default profile is `standard`. Use `--profile quick` or `--profile critical` at start, or escalate an existing run via `ghostship status --run '<run directory>' --profile critical --reason '<reason>'`. Critical review requires a disposition for every optional finding. Critical verification rejects skipped QA.
+
+## Pre-code contract
+
+Run `ghostship contract --run '<run directory>' --file ./contract.json` after the brief passes. This stage is required for critical profiles, migration tasks, and briefs with `money`, `migration`, `auth`, `data-loss`, or `performance` risks. Add `--critic ./critic.json` for a critical run.
+
+```json
+{
+  "schema": 1,
+  "generalization": { "mode": "none", "authorityAnchor": { "path": "src/state.mjs", "symbol": "readValue" } },
+  "invariants": [{
+    "id": "reload",
+    "statement": "Reload restores the last saved value.",
+    "anchor": { "path": "src/state.mjs", "symbol": "readValue" },
+    "negativeWitness": "A reload returns the default after a save."
+  }],
+  "queryCacheBudget": [{ "route": "/values", "maxSqlPage1": 1, "maxSqlPage2": 1, "isolation": "read-committed" }],
+  "failures": [{ "failure": "Read timed out", "detect": "The storage call timed out", "recover": "Retry the read" }],
+  "rollout": { "compatibleDeploys": 1, "order": ["Deploy the reader"] }
+}
+```
+
+An anchor identifies a blob and a symbol or text fragment at the Git base. Add the `repo` ID in a bundle. Use `"planned": true` for a file declared as a `create` in the effective write set. Critical briefs with money or data-loss risks also declare `concurrency` entries with `resource` and a non-empty `lockOrder` list.
+
+A critic receipt contains `schema: 1`, the SHA-256 of the exact contract file bytes as `contractSha256`, `critic: { vendor, model }`, `verdict`, and `blockers`. Use `PASS` or `PASS_WITH_CHANGES` with an empty blockers list. A passing contract produces `contract-promises.md` in its attempt directory. Review preparation uses that bridge by default when it is current. See [PROTOCOL.md](PROTOCOL.md) for the full schema and continuity rules.
 
 ## Layer 2
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runNode } from '../lib/platform.mjs';
+import { runNode, sha256 } from '../lib/platform.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -72,6 +72,18 @@ export const briefSpec = (overrides = {}) => ({
   ...overrides,
 });
 export const buildCli = (run, exit = 0) => cli(['build-gate', '--run', run], exit);
+export const contractSpec = (anchor = { path: 'value.mjs', symbol: 'value' }) => ({
+  schema: 1, generalization: { mode: 'none', authorityAnchor: anchor },
+  invariants: [{ id: 'value', statement: 'The reader gets one value.', anchor, negativeWitness: 'A second value is returned.' }],
+  failures: [{ failure: 'Missing value', detect: 'Read fails', recover: 'Restore the last value' }],
+  rollout: { compatibleDeploys: 1, order: ['Publish the change'] },
+});
+export const criticSpec = (file, overrides = {}) => ({
+  schema: 1, contractSha256: sha256(readFileSync(file)), critic: { vendor: 'example', model: 'reviewer' },
+  verdict: 'PASS', blockers: [], ...overrides,
+});
+export const contractCli = (run, file, critic, exit = 0, cwd) =>
+  cli(['contract', '--run', run, '--file', file, ...(critic ? ['--critic', critic] : [])], exit, cwd);
 export async function frontHalf(run, overrides) {
   const file = write(join(run, 'fixture-brief.json'), briefSpec(overrides));
   await cli(['brief', '--run', run, '--file', file]);

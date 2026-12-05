@@ -151,7 +151,7 @@ test('profile escalation is monotonic and invalidates a quick pass with open opt
   assert.throws(() => escalateProfile('quick', 'critical'), { code: 'PROFILE_REASON_REQUIRED' });
   const result = await cli(['status', '--run', runDir, '--profile', 'critical', '--reason', 'Additional release risk.'], 1);
   assert.deepEqual(result.staleReasons, ['PROFILE_ESCALATED']);
-  assert.match(result.next[0], /ghostship review gate --run .*--disposition/);
+  assert.match(result.next[0], /ghostship contract --run .*--critic/);
   assert.equal((await inspectRun(runDir)).profile, 'critical');
   const downgrade = await cli(['status', '--run', runDir, '--profile', 'quick', '--reason', 'Lower'], 1);
   assert.equal(downgrade.blockers[0].code, 'PROFILE_DOWNGRADE');

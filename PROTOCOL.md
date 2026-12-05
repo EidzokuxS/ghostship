@@ -2,7 +2,7 @@
 
 ## Commands and verdicts
 
-The public commands are `start`, `status`, `next`, `brief`, `amend`, `build-gate`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for the brief, findings, filter verdicts, dispositions, and QA results.
+The public commands are `start`, `status`, `next`, `brief`, `amend`, `build-gate`, `contract`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for the brief, contract, critic receipt, findings, filter verdicts, dispositions, and QA results.
 
 Every JSON response is one LF-terminated `GateVerdict`.
 
@@ -20,19 +20,40 @@ Every JSON response is one LF-terminated `GateVerdict`.
 
 Exit codes are 0 for an unblocked current result, 1 for a deterministic failure or stale result, and 2 for unknown results, including corrupt or missing journals and CLI usage errors. Unknown takes precedence if a result is also stale.
 
-Profiles can escalate from quick through standard to critical. A critical profile invalidates a prior review pass with undisposed optional findings and a prior verification that skipped QA. An accepted escalation records its reason.
+Profiles can escalate from quick through standard to critical. A critical profile invalidates a contract without a pinned critic receipt, a prior review pass with undisposed optional findings, and a prior verification that skipped QA or omitted a contract pin. An accepted escalation records its reason.
 
 ## Ledger and evidence
 
 Runs live at `.ghostship/runs/<UTC timestamp>-<slug>-<4 hex digits>/`. `idea.bin` contains the exact input file bytes. The first `ledger.jsonl` record is `run-init` and records those bytes' SHA-256, the workspace, initial profile, Kit checkout, optional Layer 2 directory, and the repository roots, Git common directories, base refs and starting revisions. Layer 2 uses Kit's `project.json` and the optional sibling `ghostship.json`.
 
-Subsequent records are `profile-escalation` and `stage-attempt`. Each stage records its revisions and the hashes of the upstream records and decision artifacts it consumes. The starting HEAD and the revisions at `brief` and `amend` are provenance. The build, review, QA, and verification attestations become stale when their revisions, upstream evidence, or artifact bytes change. A missing checkout or ref yields an unknown verdict. Base drift compares the live base with the initial base independently of each stage's pins.
+Subsequent records are `profile-escalation` and `stage-attempt`. Each stage records its revisions and the hashes of the upstream records and decision artifacts it consumes. The starting HEAD and the revisions at `brief`, `amend`, and `contract` are provenance. The build, review, QA, and verification attestations become stale when their revisions, upstream evidence, or artifact bytes change. A missing checkout or ref yields an unknown verdict. Base drift compares the live base with the initial base independently of each stage's pins.
 
 The brief locks once it passes. A pending question produces an artifact and a blocking verdict with the next answer command. Passing amendments bind to the initial brief and prior accepted amendment. A rejected amendment leaves the effective scope in place. The build gate attests the effective scope against a clean committed merge-base diff. Its production line count sums additions and deletions. Binary paths count as files with zero lines. Optional check exit codes 0 and 1 map to pass and fail, respectively. Unavailable or inconclusive checks block with an unknown verdict.
 
 Each attempt has a fresh `stages/<stage>/attempt-<n>/` directory. Child stdout, stderr, and invocation metadata live separately under `logs/`. The Kit's JSON artifacts and verification response determine gate outcomes. Its Markdown briefs and reports are for people. A successful verify writes the Kit receipt atomically. Use current `status` to determine whether a saved receipt still applies.
 
 The first record must be complete, and corrupt middle records block inspection. A torn last record exposes only its valid prefix for diagnosis. Ghostship refuses additional writes until the valid prefix is restored. Keep the original file as evidence and restore from a known complete copy or start a new run. One writer operates on a run at a time. If a crashed process leaves `.write-lock/`, confirm the writer exited before removing the empty lock directory.
+
+## Contract and critic receipt
+
+A contract attempt requires a passing brief and binds to the accepted amendment when present. A newly accepted amendment stales previous contract evidence. A new HEAD or base revision leaves the contract current. Critical profiles, migration tasks, and briefs with money, migration, auth, data-loss, or performance risks require a current contract for review preparation and verification. An elided contract creates no stage record. Verification pins the required contract attempt. An existing review packet remains usable across a later contract attempt or profile escalation when its own evidence is current.
+
+Contract and critic inputs use closed JSON objects. The contract has `schema: 1` and these fields.
+
+| Field | Shape |
+| --- | --- |
+| `generalization` | `{ mode, authorityAnchor }`. Mode is `promote`, `add-alongside`, or `none`. |
+| `invariants` | One or more `{ id, statement, anchor, negativeWitness }` entries with distinct IDs and non-empty text. |
+| `concurrency` | Optional `{ resource, lockOrder }` list. Critical runs with money or data-loss risks require at least one entry with a non-empty list of non-empty lock names per resource. |
+| `queryCacheBudget` | Optional `{ route, maxSqlPage1, maxSqlPage2, isolation, indexAnchor? }` list. SQL limits are nonnegative integers. Isolation is `read-committed`, `repeatable-read`, `serializable`, or `none`. |
+| `failures` | One or more `{ failure, detect, recover }` entries with non-empty text. |
+| `rollout` | `{ compatibleDeploys, order }` with a positive integer and one or more ordered steps. |
+
+Authority and invariant anchors use `{ repo?, path, symbol, planned? }`. Index anchors use `text` in place of `symbol`. Paths are repository-relative. Symbols have at least two characters and contain no whitespace. Index text may contain spaces. Existing anchors require a blob containing the marker at the pinned base revision. Planned anchors match a declared `create` by repository and path.
+
+The critic receipt has `{ schema: 1, contractSha256, critic: { vendor, model }, verdict, blockers }`. The hash covers the exact contract input bytes. A critical attempt requires a receipt. A `FAIL` verdict or any blocker fails the stage. `PASS_WITH_CHANGES` with an empty blockers list passes with an advisory.
+
+Each attempt snapshots the supplied bytes as `input.json` and, when supplied, `critic.json`. A passing attempt writes validated `contract.json` and appends the pre-code contract to the effective brief promises in `contract-promises.md`. The run's `brief-promises.md` stays under brief and amend ownership. Review preparation defaults to the current contract bridge, then to the effective brief promises when no current contract applies. The stage checks the digest before forwarding the selected file. An explicit `--mr-desc` supplies the review description.
 
 ## Benchmark artifacts
 

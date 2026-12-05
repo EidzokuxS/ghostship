@@ -34,6 +34,7 @@ export const COMMANDS = {
   brief: { ...run, file: str, answer: str, authority: str },
   amend: { ...run, file: str, 'add-write': many, budget: str, reason: str, approve: bool },
   'build-gate': run,
+  contract: { ...run, file: str, critic: str },
 };
 
 const usage = [
@@ -44,6 +45,7 @@ const usage = [
   'ghostship brief --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>])',
   'ghostship amend --run <absRunDir> (--file <file> | --add-write <repo:path|path> ... [--budget <lines>] --reason <text>) [--approve]',
   'ghostship build-gate --run <absRunDir>',
+  'ghostship contract --run <absRunDir> --file <file> [--critic <file>]',
   'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
   '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
   'ghostship review gate --run <absRunDir> --findings <file> [--findings ...] [--filter <file>] [--disposition <file>]',
@@ -100,6 +102,7 @@ async function main() {
         verdict = await runBench(stage, values);
       } else {
         required(values, 'run');
+        if (stage === 'contract') required(values, 'file');
         if (stage === 'review-gate') required(values, 'findings');
         if (stage === 'qa-gate') required(values, 'results');
         verdict = command === 'status' || command === 'next'
