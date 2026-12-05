@@ -116,8 +116,9 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
   assert.equal(prep.engine.stage, 'review-prep');
   assert.ok((await meta(prep)).includes('--no-update'));
   const description = (await meta(prep)).indexOf('--mr-desc');
-  assert.equal((await meta(prep))[description + 1], join(run, 'brief-promises.md'));
-  assert.equal(prep.inputs.mrDesc.file, join(run, 'brief-promises.md'));
+  const promises = (await inspectRun(run)).latest.brief.engine.artifacts.promises;
+  assert.equal((await meta(prep))[description + 1], promises.file);
+  assert.deepEqual(prep.inputs.mrDesc, promises);
   const packet = await readJson(prep.engine.artifacts.packet.file);
   assert.equal(packet.kitSha, pin.sha);
   assert.deepEqual(packet.repos.map(({ id }) => id), ['application', 'peer']);
@@ -307,6 +308,14 @@ test('real Kit review, critical re-gating, QA failure and retest, and bundle ver
   assert.ok(rebasePacket.rebaseContext);
   assert.deepEqual(rebasePacket.repos.map(({ baseSha, headSha }) => [baseSha, headSha]),
     [[newBase, rebasedHead], [companion.head, companion.head]]);
+  await gatePacket(run, rebasePacket);
+  const same = await buildCli(run);
+  assert.equal(same.baseDrift, true);
+  assert.match(same.next[0], /ghostship review prep/);
+  assert.doesNotMatch(same.next[0], /--delta|--rebased-from/);
+  write(join(app.dir, 'value.mjs'), 'export const value = 4;\n');
+  commit(app.dir, 'Change the head after the new base was reviewed');
+  assert.match((await buildCli(run)).next[0], /--delta/);
 });
 
 test('pinned Kit changes block before execution, and successful exit cannot replace a packet', async (t) => {
@@ -393,7 +402,7 @@ test('verify exit 1 is deterministic, and a waiver loses attestation when edited
   };
   const { run, review } = await reviewFixture(dir, repo, { finding });
   assert.equal(review.blockers[0].code, 'REVIEW_BLOCKING');
-  assert.match(review.next[0], /ghostship review prep .*--delta/);
+  assert.match(review.next[0], /ghostship build-gate .* then ghostship review prep .*--delta/);
   assert.match(review.next[1], /ghostship verify .*--waiver/);
   const waiver = join(dir, 'waiver.json');
   const decision = { findingId: finding.id, repo: 'app', headSha: repo.head, reason: 'Release owner accepted the fixture change.' };

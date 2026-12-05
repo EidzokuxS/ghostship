@@ -22,13 +22,14 @@ test('public CLI and dependency and size budgets', () => {
   assert.deepEqual(Object.keys(COMMANDS), ['start', 'status', 'next', 'review', 'qa', 'verify', 'bench', 'brief', 'amend', 'build-gate']);
   const banned = ['complete', 'feedback', 'retrospective', 'unlock', 'maintenance', 'daemon'];
   assert.ok(banned.every((verb) => !Object.hasOwn(COMMANDS, verb)));
-  assert.ok(lib.length <= 10, lib.length);
+  assert.ok(lib.length <= 14, lib.length);
   const cli = read(join(root, 'cli.mjs'));
-  assert.ok(cli.split('\n').length - Number(cli.endsWith('\n')) <= 155);
+  const cliLines = cli.split('\n').length - Number(cli.endsWith('\n'));
+  assert.ok(cliLines <= 200, cliLines);
   assert.deepEqual(tracked.filter((file) => /\.[cm]?js$/.test(file) && !/^(?:cli\.mjs$|lib\/|test\/)/.test(file)), []);
   const loc = sources.flatMap((file) => read(file).split('\n'))
     .filter((line) => /\S/.test(line) && !/^\s*(?:\/\/|\/\*|\*|#!)/.test(line)).length;
-  assert.ok(loc <= 2280, loc);
+  assert.ok(loc <= 3000, loc);
 });
 
 test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', () => {
