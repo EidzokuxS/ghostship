@@ -8,6 +8,7 @@ Run `npm link` from this checkout to make `ghostship` available, or use `node /a
 ghostship start --idea ./idea.md --repo 'app=/absolute/path/to/app@origin/main' --kit /absolute/path/to/review-kit
 ghostship brief --run '<run directory>' --file ./brief.json
 # For a required contract, run ghostship contract with the flags below before coding.
+# For a required plan, run ghostship plan with the flags below before coding.
 # Implement and commit the declared changes.
 ghostship build-gate --run '<run directory>'
 ghostship status --run '<run directory>'
@@ -16,7 +17,7 @@ ghostship next --run '<run directory>'
 
 Give each repository a distinct `--repo` ID. The workspace defaults to the current directory and can be set with `--workspace`. Runs go under its `.ghostship/runs/`. If the workspace is in a Git worktree, ignore `.ghostship/` and keep that directory free of tracked files. Review and verification use source repositories read-only.
 
-`next` prints the commands for the current run. Review preparation requires a passing brief, build gate, and any required contract. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+`next` prints the commands for the current run. Review preparation requires a passing brief, a full build gate, and any required contract and plan. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
 
 ## Brief and build gate
 
@@ -58,6 +59,23 @@ Run `ghostship contract --run '<run directory>' --file ./contract.json` after th
 An anchor identifies a blob and a symbol or text fragment at the Git base. Add the `repo` ID in a bundle. Use `"planned": true` for a file declared as a `create` in the effective write set. Critical briefs with money or data-loss risks also declare `concurrency` entries with `resource` and a non-empty `lockOrder` list.
 
 A critic receipt contains `schema: 1`, the SHA-256 of the exact contract file bytes as `contractSha256`, `critic: { vendor, model }`, `verdict`, and `blockers`. Use `PASS` or `PASS_WITH_CHANGES` with an empty blockers list. A passing contract produces `contract-promises.md` in its attempt directory. Review preparation uses that bridge by default when it is current. See [PROTOCOL.md](PROTOCOL.md) for the full schema and continuity rules.
+
+## Parallel slices
+
+Set `start --workers 2` to require a plan for parallel work. The default is one worker. Briefs with production paths in two or more repositories also require a plan. Run `ghostship plan --run '<run directory>' --file ./plan.json`.
+
+```json
+{
+  "schema": 1,
+  "slices": [
+    { "id": "state", "title": "Fix persistence", "writeSet": [{ "path": "src/state.mjs" }] }
+  ]
+}
+```
+
+The plan groups slices into waves using declared dependencies and write conflicts. Review the waves in the pinned `plan.json` before assigning work. To check a committed slice, run `ghostship build-gate --run '<run directory>' --slice state --checkout /path/to/worktree`. Use `--head <ref>` for a ref-only check when no configured checks need its worktree. Use `--base <ref>` to account for committed earlier waves. For bundles, pass the flags as `--checkout app=/path/to/worktree`, `--head app=<ref>`, or `--base app=<ref>`.
+
+Slice verdicts are read-only for the run ledger. Run the full `build-gate` after combining the slices to proceed to review.
 
 ## Layer 2
 
