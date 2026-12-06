@@ -79,6 +79,21 @@ The plan groups slices into waves using declared dependencies and write conflict
 
 Slice verdicts are read-only for the run ledger. Run the full `build-gate` after combining the slices to proceed to review.
 
+## World checks
+
+Start with `--world` to require evidence that the change meets its targets and preserves its constraints. Add `--require-lens` to require an independent receipt and `--vendor <name>` to identify the implementing vendor. Critical runs require a lens whenever world checks apply.
+
+```sh
+ghostship world spec --run '<run directory>' --file ./world.json --lens ./lens.json
+ghostship build-gate --run '<run directory>'
+ghostship world check --run '<run directory>' --observe ./observe.json
+ghostship world reinject --run '<run directory>'
+```
+
+In `world.json`, set `schema: 1`, declare `rules` (which can be empty), and define `axes` for the `core`, `ring2`, and `failure` rings. Give each axis a target and a probe. A command probe supplies an argument array such as `["node", "--test", "test/state.test.mjs"]`, with an existing or planned repository path. Each manual axis needs an observation quoting a file in the checkout or run. Omit `--observe` when every axis runs a command. A run can also opt in by submitting a world spec after the brief.
+
+Run `world reinject` to see active prohibitions, revoked rules, open axes and the remaining budget without writing to the run. After making changes, commit them and rerun `build-gate` before checking again. Review prep uses `world-promises.md` by default once the world check passes. To revise a current spec, include `--approve --reason <text>`.
+
 ## Layer 2
 
 Pass `--project <dir>` at start to use the Kit's `project.json`. An optional sibling `ghostship.json` can set the engine checkout. Relative paths in `engine.reviewKit` are relative to that directory.

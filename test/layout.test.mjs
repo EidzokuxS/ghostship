@@ -19,7 +19,7 @@ test('public CLI and dependency and size budgets', () => {
     assert.deepEqual(Object.keys(pkg[key] ?? {}), [], key);
   }
   assert.deepEqual(Object.keys(COMMANDS),
-    ['start', 'status', 'next', 'review', 'qa', 'verify', 'bench', 'brief', 'amend', 'build-gate', 'contract', 'plan']);
+    ['start', 'status', 'next', 'review', 'qa', 'verify', 'bench', 'brief', 'amend', 'build-gate', 'contract', 'plan', 'world']);
   const banned = ['complete', 'feedback', 'retrospective', 'unlock', 'maintenance', 'daemon'];
   assert.ok(banned.every((verb) => !Object.hasOwn(COMMANDS, verb)));
   assert.ok(lib.length <= 14, lib.length);

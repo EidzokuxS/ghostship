@@ -2,7 +2,7 @@
 
 ## Commands and verdicts
 
-The public commands are `start`, `status`, `next`, `brief`, `amend`, `contract`, `plan`, `build-gate`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for the brief, contract, critic receipt, plan, findings, filter verdicts, dispositions, and QA results.
+The public commands are `start`, `status`, `next`, `brief`, `amend`, `contract`, `plan`, `world spec`, `world check`, `world reinject`, `build-gate`, `review prep`, `review gate`, `qa prep`, `qa gate`, `verify`, and `bench`. See `ghostship --help` for flags. Paths in `next` are absolute. Files under the run's `inputs/` are the default locations for stage inputs and receipts.
 
 Every JSON response is one LF-terminated `GateVerdict`.
 
@@ -62,6 +62,20 @@ Each attempt snapshots the supplied bytes as `input.json` and, when supplied, `c
 `plan --file <file>` accepts a closed `{ schema: 1, slices }` object. Each slice has a unique `id`, a `title`, an optional default `repo`, optional `dependsOn` slice IDs, and a non-empty `writeSet` of `{ repo?, path }` entries. The write sets together must cover the effective brief and stay within its scope. The attempt snapshots the input and pins the normalized plan with zero-based waves. Dependencies run in earlier waves. Shared files, manifest or lockfile edits in the same repository, and barrel or module edits in the same directory occupy separate waves.
 
 `build-gate --slice <id>` checks the committed slice against its write set and the brief's limits. Repeat `--checkout`, `--head`, or `--base` with `repo=value` for multiple repositories. The default checkout is the run's checkout. A supplied checkout must share its Git common directory. A supplied base must be between the merge base and slice head, and its changes must be covered by earlier waves. Configured checks run in the selected worktree and require one at the slice head. Slice verdicts have `attempt: null` and create no ledger record, lock, or stage directory. Configured checks can write invocation logs. Review still requires a full build gate pass.
+
+## World checks
+
+`start --world [--require-lens] [--vendor <name>]` enables the world stages. Voluntary `world spec` also enables them and invalidates earlier build and review evidence that lacks their upstream pins. Legacy run-init records replay with world stages elided unless the run opts in. A world spec pins the effective brief and any applicable contract. Full builds pin the current world spec. Review prep and verify also require a passing world check for the current revisions.
+
+`world spec --file <file> [--lens <file> ...]` snapshots a schema 1 input with `rules`, `axes` and optional `maxAttempts` (2 to 12, default 6). Rules have `id`, `polarity` and `statement`. A rule can supersede earlier IDs. Both sides of a supersession need a source quote in the saved idea or a base-revision blob. Axes have `id`, `ring`, `target`, `probe` and optional `now` and `guards`. Each active prohibition needs a guarding axis. Command probes have `argv`, optional `repo` (required for bundles), and optional `timeoutMs` (1000 to 120000, default 15000). Manual probes on the core ring or guarding a production or migration prohibition require a `manualReason` and an independent lens.
+
+A schema 1 lens receipt contains `worldSha256`, `lens: { vendor, model, kind }`, `verdict`, `missingRules`, `missingAxes` and `blockers`. Kinds are `cost`, `ring2`, and `cross-domain`. Passing receipts have empty missing and blocker arrays and attest the input's exact SHA-256. Critical profiles and `--require-lens` require a receipt. A configured implementing vendor must differ from the lens vendor. Revising a current spec requires `--approve --reason <text>`. The original budget carries over to unapproved revisions of a stale spec.
+
+`world check [--observe <file>]` runs all command probes in clean worktrees and checks that HEAD is unchanged. Exit 0 closes an axis, any other numeric exit leaves it open, and an unavailable result is unknown. The observation pins both process logs. Manual evidence uses `{ "schema": 1, "observations": [{ "axisId": "...", "status": "pass", "file": "...", "quote": "..." }] }`, with one row per manual axis and `pass` or `fail` status. Unknown results and rejected preflights leave the attempt budget intact.
+
+An epoch binds the effective brief and normalized world spec, so a change of HEAD preserves its budget. A strict reduction to a previously unseen subset counts as progress. After two stagnant attempts, supply `--pivot` and a fresh `--hypothesis`, with a changed HEAD when a command axis is open. If a lens is required, add a receipt binding `observationAttempt` and `nextHypothesis`. Exhausted epochs require operator escalation or changed scope. Unapproved specs also enforce a run-wide cap of twice the epoch budget.
+
+`world reinject` is read-only and available in human and JSON modes. It orders active prohibitions, revoked rules, open axes, requirements and the budget. A stale or unprobed check lists every axis for verification.
 
 ## Benchmark artifacts
 
