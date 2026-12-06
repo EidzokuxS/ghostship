@@ -23,8 +23,9 @@ Never promote a finding straight from one run into core skills.
 
 ### Phase 1 - Light (Stage Raw Outcomes)
 
-Collect only grounded evidence from completed runs or human feedback into a
-local staging file (`.ghostship/dream-staging.md`, never committed to core):
+Collect only grounded evidence from completed runs or human feedback into an
+operator-local staging file (`~/.ghostship/dream-staging.md`, or
+`$GHOSTSHIP_HOME/dream-staging.md`, never inside a Git repo):
 
 - Escapes missed by the Stranger and caught by a human (with repro/evidence).
 - Practices that clearly raised quality or cut cost/time.

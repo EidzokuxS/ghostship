@@ -30,7 +30,8 @@ into the concrete sub-problems that actually govern quality in *this* domain
 (for example: numerical accuracy and memory layout in a kernel; precision,
 reversibility, and edge rules in mail triage; or input, feedback, and physics
 in an interactive tool). Load a matching pack from `skills/packs/` only when
-relevant. Keep shared context in one short `.ghostship/WORLD.md`.
+relevant. Keep shared task notes outside the repo at
+`~/.ghostship/worlds/<project>/<task>.md`.
 
 ## 4. Give the Maker a focused pass
 

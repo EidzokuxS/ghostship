@@ -26,9 +26,12 @@ selected reference and the decisions it settles.
 
 ## The living world
 
-Keep one free-prose file, `.ghostship/WORLD.md`, around 100 lines at most.
-Write it for another person to pick up and continue. A small task can use a
-few paragraphs. Five optional headings are enough:
+Keep one free-prose world file per task outside the target repository at
+`~/.ghostship/worlds/<project>/<task>.md` (overridable via `GHOSTSHIP_HOME`),
+around 100 lines at most. Never drop `.ghostship/` scratch files inside a
+target Git repository, and never share one file across parallel tasks. Pass
+the exact world file path to each Maker and Stranger. Five optional headings
+are enough:
 
 - **The Ask** - the user's words and any clarifications in their own words.
 - **What good feels like** - what someone can do, see, hear, and recover from.

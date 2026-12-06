@@ -21,8 +21,9 @@ the work in front of you:
   sound, and pacing.
 
 Use the roles separately or together. Bring each role the original ask and the
-evidence it needs. Keep ongoing work in one human-readable
-[.ghostship/WORLD.md](skills/hand.md#the-living-world) when it needs a shared home.
+evidence it needs. Keep ongoing task notes outside target repositories under
+`~/.ghostship/worlds/<project>/<task>.md` (or `$GHOSTSHIP_HOME/worlds/...`)
+so target repos stay clean and parallel tasks never collide.
 
 Run [ghostship sense](README.md#sense) against a running surface:
 

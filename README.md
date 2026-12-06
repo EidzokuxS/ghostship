@@ -4,7 +4,8 @@ Ghostship is a skill pack for working in living problem worlds and a small CLI
 for observing a running browser surface.
 
 Start with [SKILL.md](SKILL.md). The Hand keeps the user's ask, emerging
-problems, and observations in one living `.ghostship/WORLD.md`. Makers work
+problems, and observations per task outside the target repository under
+`~/.ghostship/worlds/<project>/<task>.md` (or `$GHOSTSHIP_HOME`). Makers work
 from fresh context and leave atomic Git commits. A Stranger tries the first
 ten minutes independently. Use [Refine](skills/refine.md) for a focused change
 to an existing feature, [Dream](skills/dream.md) for offline consolidation and

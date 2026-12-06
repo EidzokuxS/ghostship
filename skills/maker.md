@@ -5,7 +5,8 @@ Own its real behavior through a representative interaction.
 
 ## Enter the world
 
-Read `.ghostship/WORLD.md` and the charter. Read the verbatim ask first,
+Read the task world file passed by the Hand (`~/.ghostship/worlds/<project>/<task>.md`)
+and the charter. Read the verbatim ask first,
 then the seam, the selected reference, and the protected neighbors. Use the
 target repository's local rules. Resolve the checkout and preserve work
 already present when you arrive.
