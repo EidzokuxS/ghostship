@@ -19,7 +19,7 @@ test('public CLI and dependency and size budgets', () => {
     assert.deepEqual(Object.keys(pkg[key] ?? {}), [], key);
   }
   assert.deepEqual(Object.keys(COMMANDS),
-    ['start', 'status', 'next', 'review', 'qa', 'verify', 'bench', 'brief', 'amend', 'build-gate', 'contract', 'plan', 'world']);
+    ['start', 'status', 'next', 'review', 'qa', 'verify', 'bench', 'brief', 'amend', 'build-gate', 'contract', 'plan', 'world', 'loop']);
   const banned = ['complete', 'feedback', 'retrospective', 'unlock', 'maintenance', 'daemon'];
   assert.ok(banned.every((verb) => !Object.hasOwn(COMMANDS, verb)));
   assert.ok(lib.length <= 14, lib.length);
@@ -31,19 +31,18 @@ test('public CLI and dependency and size budgets', () => {
     .filter((line) => /\S/.test(line) && !/^\s*(?:\/\/|\/\*|\*|#!)/.test(line)).length;
   const coreLoc = loc(sources.filter((file) => !/^lib\/bench[^/]*\.mjs$/.test(file)));
   const totalLoc = loc(sources);
-  assert.ok(coreLoc <= 2600, `coreLoc: ${coreLoc}`);
-  assert.ok(totalLoc <= 3400, `totalLoc: ${totalLoc}`);
+  assert.ok(coreLoc <= 3150, `coreLoc: ${coreLoc}`);
+  assert.ok(totalLoc <= 3950, `totalLoc: ${totalLoc}`);
 });
 
 test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', () => {
   const tokens = ['rp' + 'gc', 'cai' + 'chat', 'story' + 'god', 'red' + 'boon', 'dev' + '2',
     'pri' + 'sma', 'nest' + 'js'];
-  for (const file of [...sources, 'PROTOCOL.md', 'README.md']) {
+  for (const file of [...sources, 'PROTOCOL.md', 'README.md', 'SKILL.md']) {
     const text = read(join(root, file));
     for (const token of tokens) assert.ok(!text.toLowerCase().includes(token), file + ': ' + token);
-    assert.doesNotMatch(text, /\bNT-/);
   }
-  for (const file of sources) {
+  for (const file of tracked.filter((file) => /\.[cm]?js$/.test(file))) {
     const source = read(join(root, file));
     assert.doesNotMatch(source, /(?:\^|\\n)\s*#{1,6}(?:[+{]|\\s)|split\(\s*['"]\|['"]\s*\)|(?:parse|read)Markdown\s*\(/i);
   }
@@ -52,9 +51,11 @@ test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', 
 test('tracked files have LF bytes and contain no disallowed dashes', () => {
   assert.ok(tracked.includes('.gitattributes'));
   assert.equal(read(join(root, '.gitattributes')), '* text=auto eol=lf\n');
-  for (const file of tracked) {
+  for (const file of new Set([...tracked, 'SKILL.md'])) {
     const indexed = git('show', ':' + file);
     assert.doesNotMatch(indexed, /[\u2013\u2014\r]/, 'index: ' + file);
-    assert.doesNotMatch(read(join(root, file)), /[\u2013\u2014\r]/, 'working tree: ' + file);
+    const working = read(join(root, file));
+    assert.doesNotMatch(working, /[\u2013\u2014\r]/, 'working tree: ' + file);
+    for (const text of [indexed, working]) assert.ok(!text.includes('NT' + '-'), file);
   }
 });

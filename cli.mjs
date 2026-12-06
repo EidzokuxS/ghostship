@@ -13,7 +13,7 @@ const bool = { type: 'boolean' };
 const run = { run: str };
 export const COMMANDS = {
   start: { workspace: str, idea: str, repo: many, project: str, kit: str, profile: str, slug: str, workers: str,
-    world: bool, 'require-lens': bool, vendor: str },
+    world: bool, loop: bool, 'no-kit': bool, 'max-orbits': str, 'require-lens': bool, vendor: str },
   status: { ...run, profile: str, reason: str },
   next: run,
   review: {
@@ -42,12 +42,18 @@ export const COMMANDS = {
     check: { ...run, observe: str, hypothesis: str, pivot: str, lens: many },
     reinject: run,
   },
+  loop: {
+    init: { ...run, file: str, answer: str, authority: str, lens: many, approve: bool, reason: str },
+    ref: { ...run, id: str, file: str, topic: str, url: str, axis: str },
+    orbit: { ...run, kind: str, hypothesis: str, pivot: str, observe: str, lens: many, ref: many },
+    reinject: run,
+  },
 };
 
 const usage = [
   'ghostship start --idea <file> --repo <id>=<absPath>@<baseRef> [--repo ...] [--workspace <dir>]',
   '                [--project <dir>] [--kit <dir>] [--profile quick|standard|critical] [--slug <name>] [--workers <n>]',
-  '                [--world [--require-lens] [--vendor <name>]]',
+  '                [--world | --loop [--max-orbits <n>]] [--no-kit] [--require-lens] [--vendor <name>]',
   'ghostship status --run <absRunDir> [--profile <higher-profile> --reason <reason>]',
   'ghostship next --run <absRunDir>',
   'ghostship brief --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>])',
@@ -57,6 +63,10 @@ const usage = [
   'ghostship world spec --run <absRunDir> --file <file> [--lens <file> ...] [--approve --reason <text>]',
   'ghostship world check --run <absRunDir> [--observe <file>] [--hypothesis <text>] [--pivot <text>] [--lens <file> ...]',
   'ghostship world reinject --run <absRunDir>',
+  'ghostship loop init --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>]) [--lens <file> ...] [--approve --reason <text>]',
+  'ghostship loop ref --run <absRunDir> --id <id> --file <file> --topic <text> [--url <url>] [--axis <id>]',
+  'ghostship loop orbit --run <absRunDir> [--kind baseline|step|pivot] [--hypothesis <text>] [--pivot <reason>] [--observe <file>] [--lens <file> ...] [--ref <id> ...]',
+  'ghostship loop reinject --run <absRunDir>',
   'ghostship build-gate --run <absRunDir> [--slice <id> [--checkout [repo=]<path>] [--head [repo=]<ref>] [--base [repo=]<ref>]]',
   'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
   '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
@@ -95,7 +105,7 @@ async function main() {
     } else {
       if (!Object.hasOwn(COMMANDS, command)) throw new Blocker('CLI_USAGE', 'Unknown command: ' + command);
       let schema = COMMANDS[command];
-      if (['review', 'qa', 'bench', 'world'].includes(command)) {
+      if (!Object.hasOwn(schema, 'run') && command !== 'start') {
         const action = args.shift();
         if (!Object.hasOwn(schema, action)) throw new Blocker('CLI_USAGE', 'Choose ' + command + ' action: ' + Object.keys(schema).join(', '));
         stage += '-' + action;
@@ -116,10 +126,11 @@ async function main() {
         verdict = await runBench(stage, values);
       } else {
         required(values, 'run');
-        if (['contract', 'plan', 'world-spec'].includes(stage)) required(values, 'file');
+        if (['contract', 'plan', 'world-spec', 'loop-ref'].includes(stage)) required(values, 'file');
+        if (stage === 'loop-ref') for (const name of ['id', 'topic']) required(values, name);
         if (stage === 'review-gate') required(values, 'findings');
         if (stage === 'qa-gate') required(values, 'results');
-        verdict = ['status', 'next', 'world-reinject'].includes(stage)
+        verdict = ['status', 'next', 'world-reinject', 'loop-reinject'].includes(stage)
           ? await readRun(stage, values) : await runStage(stage, values);
       }
     }

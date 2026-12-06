@@ -1,6 +1,6 @@
 # Ghostship
 
-Ghostship is a local CLI that records implementation scope, checks committed changes, and runs a pinned AI Review Kit against a Git bundle. It requires Node 22.13 or newer, Git, and a clean AI Review Kit checkout at v2.6.4 or newer. It has no runtime packages.
+Ghostship is a local CLI that records implementation scope and verifies committed changes across a Git bundle. It requires Node 22.13 or newer and Git, with zero runtime packages. An attached AI Review Kit must be a clean checkout at v2.6.4 or newer.
 
 Run `npm link` from this checkout to make `ghostship` available, or use `node /absolute/path/to/ghostship/cli.mjs`.
 
@@ -19,7 +19,26 @@ Give each repository a distinct `--repo` ID. The workspace defaults to the curre
 
 `@HEAD` pins the base to the current commit SHA at `start`. To follow a moving ref, use a branch or remote ref such as `@origin/main`.
 
-`next` prints the commands for the current run. Review preparation requires a passing brief, a full build gate, and any required contract and plan. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+`next` prints the commands for the current run. In the strict flow, review preparation requires a passing brief, a full build gate, and any required contract and plan. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
+
+## Adaptive loop in v0.3
+
+Give your agent a normal implementation prompt. [SKILL.md](SKILL.md) explains how the agent runs Ghostship in the background, asks about product choices, and brings you the result. For open-ended work, the agent can capture the starting behavior and iterate against evidence.
+
+```sh
+ghostship start --loop --idea ./idea.md --repo 'app=/absolute/path/to/app@origin/main' --vendor '<implementing vendor>'
+ghostship loop init --run '<run directory>' --file ./loop.json
+ghostship loop orbit --run '<run directory>' --kind baseline
+ghostship loop ref --run '<run directory>' --id reference --topic 'Expected behavior' --file ./reference.bin --axis output
+# Make and commit a change, then run the probes and submit any perceptual evidence.
+ghostship loop orbit --run '<run directory>' --hypothesis 'Exercise the revised behavior'
+ghostship loop reinject --run '<run directory>'
+ghostship next --run '<run directory>'
+```
+
+In `loop.json`, describe the outcome, any protected paths, and at least one core, neighboring-behavior, and failure axis. Use a command probe for executable checks. For perceptual checks, capture real live evidence and obtain a cross-vendor lens attesting its exact bytes and any reference used. Point A is uncounted. Counted orbits default to a budget of 12, configurable at start or in the spec. Two stagnant orbits require a pivot with a fresh hypothesis and a real tree change or a new pinned reference.
+
+A loop run uses Kit when configured and otherwise verifies natively. `--no-kit` skips Kit even when a checkout is configured. A strict run with `--world --no-kit` also verifies natively after its brief, build, world spec and world check, plus any required contract and plan. See [PROTOCOL.md](PROTOCOL.md) for schemas and evidence binding.
 
 ## Brief and build gate
 

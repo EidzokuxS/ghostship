@@ -339,6 +339,11 @@ test('repeated open sets require a changed head, fresh hypothesis and a lens bou
   assert.equal(code(blocked), 'STAGNATION_PIVOT_REQUIRED');
   for (const flag of ['--pivot', '--hypothesis', '--lens']) assert.ok(blocked.next[0].includes(flag));
   assert.equal(blocked.engine.counted, false);
+  gitTest(f.app.dir, 'commit', '--allow-empty', '-m', 'Keep the same tree');
+  await buildCli(f.run);
+  const empty = await f.check([...pivot, '--hypothesis', 'Fresh', '--lens', f.receipt(world)], 1);
+  assert.equal(code(empty), 'STAGNATION_PIVOT_REQUIRED');
+  assert.equal(empty.engine.counted, false);
   f.change(0);
   const build = await buildCli(f.run);
   assert.ok((await inspectRun(f.run)).stages['world-check'].stale);
