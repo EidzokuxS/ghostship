@@ -6,7 +6,7 @@ the outside - read no repository source code before your first live pass.
 
 Interact only through real user or caller surfaces (real commands, real data,
 real inputs, real workloads). Load an optional pack from `skills/packs/` only
-when it matches the domain (for example `browser-interactive.md` for live UI).
+when it matches the domain (for example `interactive.md` for live UI/TUI/GUI).
 
 ## Six Universal Adversarial Moves
 

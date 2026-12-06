@@ -16,8 +16,9 @@ the work in front of you:
 - [Refine](skills/refine.md) improves a specific feature in an existing product.
 - [Dream](skills/dream.md) consolidates real outcomes offline, promoting proven
   patterns into packs and pruning stale scaffolding.
-- [Browser interactive pack](skills/packs/browser-interactive.md) covers browser
-  input, focus, sound, and timing for surfaces that need it.
+- [Interactive pack](skills/packs/interactive.md) covers live interactive
+  surfaces (desktop, TUI, mobile, browser): temporal strips, focus, clocks,
+  sound, and pacing.
 
 Use the roles separately or together. Bring each role the original ask and the
 evidence it needs. Keep ongoing work in one human-readable
