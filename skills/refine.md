@@ -1,75 +1,53 @@
 # Refine
 
-Use this route when an existing feature needs focused improvement. Carry
-the user's words and the actual feature boundary through each pass.
+Use this route when an existing capability needs focused improvement - whether
+a kernel, a data pipeline, an automation workflow, or an interactive feature.
+Carry the user's words and the real boundary through each pass.
 
-## Capture the baseline first
+## 1. Touch and record the baseline first
 
-Open the existing build and perform the feature's normal gesture. Before
-scouting the source, run `ghostship sense strip` on the same entry point
-and record the behavior as it exists. For a changing surface, keep the
-sequence that shows setup, action, and settlement. Keep the build, data,
-viewport, and timing that make the capture repeatable.
+Run the existing system on a real representative case before reading deeply or
+editing. Record what actually happens today using the cheapest native evidence
+for this domain (a benchmark/profile, output diff, log trace, or `ghostship
+sense strip` for a live UI). Keep the exact workload and conditions repeatable
+so Before and After are directly comparable.
 
-Name what the user wants to feel or do differently. Keep the original
-words beside the baseline, and include the existing neighboring journey
-that should still feel familiar afterward.
+## 2. Scout the real path and neighbors
 
-## Scout the verb map
+Run one fast, read-only scout pass following the user's request from its real
+entry point and return a compact map in prose:
 
-Use a fast, read-only scout pass. Ask it to follow the user's verb through
-the live entry point and return a small map in prose:
+- How the capability is invoked, configured, interrupted, or repeated.
+- What state, data, or resource changes and who owns the truth.
+- Where the real effect, latency, accuracy, or experience is produced.
+- The exact files and boundaries on that path.
+- Sibling callers sharing those boundaries, and neighbors that must not regress.
 
-- The inputs that start, interrupt, repeat, or undo the action.
-- The state that changes and the owner that makes it authoritative.
-- The visible, audible, or otherwise observable feedback and its timing.
-- The files and public boundaries actually used by that route.
-- Sibling callers sharing those boundaries, and neighbors to protect.
+## 3. Unfold the micro-world
 
-Ask for the existing behavior and evidence for the map. Use the scout
-to find the route you need to change and the cheapest concrete
-interaction that could show collateral damage.
+Look at the live baseline alongside the scout map. Decompose the vague goal
+into the concrete sub-problems that actually govern quality in *this* domain
+(for example: numerical accuracy and memory layout in a kernel; precision,
+reversibility, and edge rules in mail triage; or input, feedback, and physics
+in an interactive tool). Load a matching pack from `skills/packs/` only when
+relevant. Keep shared context in one short `.ghostship/WORLD.md`.
 
-## Unfold the feature's micro-world
+## 4. Give the Maker a focused pass
 
-Keep the evidence and current seam in `.ghostship/WORLD.md` if the passes
-need shared context. Look at the baseline from the user's side, then
-compare it with the scout's ownership map. A vague feeling often
-decomposes into stages such as input, hold, feedback, settlement, and
-re-entry. Follow the stages that the ask and the actual gesture expose.
+Launch one fresh Maker context for the core seam. Give it the verbatim ask,
+the baseline evidence, the scout map, the protected neighbors, and the exact
+real check to repeat on the new build. Ask for an atomic commit and live
+evidence.
 
-Bring visual references into the affected states before visual code.
-Make the standard of fit concrete enough to compare the live response
-without prescribing the implementation. Give an acknowledged correction
-the same weight as the original words.
+Use a second fresh pass only if the first exposes an adjacent problem needed
+for the result to feel genuinely complete.
 
-## Give the Maker a focused pass
+## 5. Attack, verify siblings, and compare
 
-Use one fresh Maker context for the first coherent seam. Give it the user
-quote, the before strip, the scout's map, the behavior to protect, and the
-actual input to repeat on the new build. Ask for the live evidence and the
-atomic commit.
+Have a fresh Stranger probe the changed capability from the user's side
+(edge cases, reversibility, load, failure recovery) and smoke-test the
+directly affected siblings to prove zero collateral damage.
 
-Use a second fresh pass if the first reveals an adjacent problem that
-must change for the same gesture to feel complete. Update the seam from
-what was observed. Keep the sibling paths in reach for the next check.
-
-## Attack and compare
-
-Ask a fresh Stranger to come through the ordinary entry point. Give them
-the user's ask and the changed surface. Ask them to interrupt, repeat,
-and escape the refined feature through its real controls.
-
-Smoke-test the directly affected siblings on the same build. Repeat
-their normal gestures and compare the observable outcome with the
-baseline. Trace a difference to its owner if anything outside the seam
-moved. Carry any path you cannot observe into the handoff.
-
-Take the After contact strip with the Before build's gesture, viewport,
-and comparable state and cadence. Put the strips together with the
-Stranger's direct observations and the sibling results. Read the
-comparison for the user's intended change and for collateral movement.
-
-Return the refined behavior, the before and after evidence paths, the
-sibling journeys exercised, and any material gap a reader needs to
-understand.
+Capture the After evidence under the same conditions as Before. Return the
+Before/After comparison, the Stranger's findings, sibling results, and any
+remaining gap honestly.

@@ -1,39 +1,42 @@
 # Browser interactive
 
-Use this pack when browser focus, continuous drawing, or sound is part
-of the user's experience. Begin from a real click, key press, or touch
-on the intended surface.
+Load this pack only when browser UI, real-time rendering, pointer/keyboard
+focus, or browser audio is part of the user's experience. Begin from real
+clicks, key presses, or touch gestures on the live page.
 
-## Pointer Lock 2.0
+## Temporal strips (never trust a single frame)
 
-Enter through the visible control. Press `Escape` once, then again with
-a natural gap. The browser can consume its unlock gesture or reject an
-immediate relock without fresh user activation. Check pointer-lock
-state, page keydown, activation, and request outcomes in `sense sweep`.
-Compare two realistic gaps. Try the visible resume gesture on a fresh
-click and observe the resulting state. Test on a browser and input
-device that represent the user when headless behavior differs.
+On every primary view (landing, active workspace, open modal), dwell idle for
+2-3 seconds and capture a multi-frame strip with `ghostship sense strip`.
+Check both the stitched `sheet.png` and numeric `strobeRatio` / brightness
+series for alternating flicker, layout creep, or unexpected motion.
+
+## Pointer Lock 2.0 & mediated keys
+
+Enter input capture through the visible control. Press `Escape` once, then
+again after realistic short and long gaps. Real browsers consume the first
+`Escape` as an unlock gesture and reject immediate relock without fresh user
+activation - synthetic Playwright presses can hide this. Check pointer-lock
+state, page keydown, activation, and request rejections via `sense sweep`, and
+verify the visible resume route works on a fresh click.
+
+## Clocks & overlays
+
+Enter each overlay (pause menu, inventory/dialog, settings) through its real
+control, wait 2-4 seconds, and compare snapshots at `t0` and `t+dwell` across
+all visible subsystems (sky/clocks, animations, entities, counters). Verify
+that overlays do not freeze half the simulation while another half keeps
+drifting.
 
 ## WebAudio
 
-Start from fresh browser state and trigger sound through the normal
-control. A context can begin suspended and resume only on user
-activation. Listen at first use, after returning to the view, and
-during overlapping activity. `sense strip --audio` records scheduled
-sources and their oscillator, filter, gain, or buffer recipes. Use it
-alongside listening and the recorded context state.
+Trigger sound from fresh browser state through real controls. Use
+`ghostship sense strip --audio` to compare distinct audio recipes across
+distinct actions or entities (flagging identical fallback tones) alongside
+listening and verifying `AudioContext` resumes cleanly on user gesture.
 
-## Canvas focus and blur
+## Canvas focus, blur & frame pacing under load
 
-Use the drawing surface, click an adjacent control, and leave the tab
-through an ordinary browser gesture. Return via keyboard and by click.
-Observe where focus goes, how held inputs settle, and whether a second
-gesture is needed. Capture changes at the moment of blur and on return.
-
-## Frame timing under load
-
-Measure in the actual active view. Bring it to representative entity
-load through ordinary actions and keep that activity going for the
-sample. Compare median FPS, p95 frame interval, and minimum FPS with
-what you saw over a longer journey. A headless sample describes that
-environment. Repeat on the intended device when feel is the question.
+Click adjacent controls, blur/return to the tab, and verify held inputs
+release cleanly. Measure FPS (`median`, `p95Ms`, `min`) under representative
+active entity load - never only in an empty scene.
