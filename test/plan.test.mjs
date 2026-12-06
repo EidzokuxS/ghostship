@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { entryPin, inspectRun, planRequired, planTriggers } from '../lib/gate.mjs';
 import { partitionSlices } from '../lib/plan.mjs';
-import { readJson, sha256 } from '../lib/platform.mjs';
+import { readJson, runNode, sha256, shellCommand } from '../lib/platform.mjs';
 import { briefSpec, buildCli, cli, commit, contractCli, contractSpec, criticSpec, fixture,
-  gitTest, kitDirectory, repoFixture, write } from './helpers.mjs';
+  gitTest, kitDirectory, repoFixture, root, write } from './helpers.mjs';
 
 const row = (path, repo) => ({ path, repo });
 const change = (path, action = 'create', kind = 'production', repo) => ({ path, action, kind, repo });
@@ -72,6 +72,27 @@ test('manifest and barrel conflicts use repository and directory scope', () => {
     ['lock', 'peer-manifest', 'module'],
     ['tool-lock', 'exports'],
   ]);
+});
+
+test('file and directory conflicts separate waves in either order without serializing siblings', () => {
+  const file = slice('file', [row('value.mjs', 'app')]);
+  const descendant = slice('descendant', [row('value.mjs/nested/index.mjs', 'app')]);
+  const siblings = ['a', 'b'].map((id) => slice(id, [row('src/' + id + '.mjs', 'app')]));
+  const peer = slice('peer', [row('value.mjs/nested/index.mjs', 'peer')]);
+  for (const [first, second] of [[file, descendant], [descendant, file]]) {
+    assert.deepEqual(partitionSlices([first, second, ...siblings, peer], key).map(({ slices }) => slices),
+      [[first.id, 'a', 'b', 'peer'], [second.id]]);
+  }
+});
+
+test('paired ecosystem manifests and lockfiles occupy separate waves', () => {
+  for (const [manifest, lock] of [
+    ['package.json', 'npm-shrinkwrap.json'], ['Cargo.toml', 'Cargo.lock'], ['pyproject.toml', 'poetry.lock'],
+    ['go.mod', 'go.sum'], ['Gemfile', 'Gemfile.lock'],
+  ]) {
+    assert.deepEqual(partitionSlices([slice('manifest', [row(manifest, 'app')]), slice('lock', [row(lock, 'app')])], key)
+      .map(({ slices }) => slices), [['manifest'], ['lock']]);
+  }
 });
 
 test('one worker elides the plan, while parallel workers require it before the full gate', async (t) => {
@@ -192,6 +213,50 @@ test('voluntary unknown plans remain actionable and full-bundle build blockers k
   assert.deepEqual((await next(run, 1)).next, full.next);
 });
 
+test('voluntary slice checks point to the missing plan and label a pass before the full gate', async (t) => {
+  const { start } = setup(t);
+  const run = await start();
+  await saveBrief(run);
+  const missing = await sliceGate(run, 'value', [], 1);
+  blocker(missing, 'STAGE_PREREQUISITE');
+  assert.deepEqual(missing.next, [shellCommand(['ghostship', 'plan', '--run', run, '--file', join(run, 'inputs', 'plan.json')])]);
+  await savePlan(run, [valueSlice]);
+  const fullCommand = shellCommand(['ghostship', 'build-gate', '--run', run]);
+  assert.deepEqual((await sliceGate(run, 'value')).next, [fullCommand]);
+  const result = await runNode(join(root, 'cli.mjs'), ['build-gate', '--run', run, '--slice', 'value']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, 'build-gate (slice value): PASS ' + run + '\n' + fullCommand + '\n');
+  await buildCli(run);
+  assert.deepEqual((await sliceGate(run, 'value')).next, []);
+});
+
+test('replay rejects a plan input pin outside its attempt directory even with a matching digest', async (t) => {
+  const { start } = setup(t);
+  const run = await start(['--workers', '2']);
+  await saveBrief(run);
+  await savePlan(run, [valueSlice]);
+  const entries = readFileSync(ledger(run), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+  const plan = entries.at(-1);
+  const input = plan.inputs.file;
+  input.file = write(join(run, 'inputs', 'input.json'), readFileSync(input.file));
+  assert.equal(sha256(readFileSync(input.file)), input.sha256);
+  write(ledger(run), entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  blocker(await cli(['status', '--run', run], 2), 'CORRUPT_LEDGER');
+});
+
+test('replay also requires an optional contract critic to belong to its attempt', async (t) => {
+  const { dir, start } = setup(t);
+  const run = await start();
+  await saveBrief(run);
+  const file = write(join(dir, 'contract.json'), contractSpec());
+  const critic = write(join(dir, 'critic.json'), criticSpec(file));
+  await contractCli(run, file, critic);
+  const entries = readFileSync(ledger(run), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+  entries.at(-1).inputs.critic.file = critic;
+  write(ledger(run), entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  blocker(await cli(['status', '--run', run], 2), 'CORRUPT_LEDGER');
+});
+
 test('plan validation rejects invalid dependencies, paths, coverage and schemas', async (t) => {
   const { start } = setup(t);
   const run = await start(['--workers', '2']);
@@ -283,6 +348,11 @@ test('slice refs require the matching worktree only when a configured check appl
     assert.equal(byHead.engine.repos[0].headSha, head);
     if (repo === 'app') blocker(byHead, 'SLICE_CHECKOUT_REQUIRED');
     else assert.deepEqual(byHead.checks, []);
+    write(join(app.dir, 'untracked.txt'), 'Pending local work.\n');
+    const sameHead = await sliceGate(run, 'value', ['--head', 'app=' + app.head], repo === 'app' ? 2 : 0);
+    assert.equal(sameHead.engine.repos[0].headSha, app.head);
+    if (repo === 'app') blocker(sameHead, 'SLICE_CHECKOUT_REQUIRED');
+    else assert.deepEqual(sameHead.checks, []);
     const checked = await sliceGate(run, 'value', ['--checkout', 'app=' + other]);
     assert.equal(checked.checks.length, repo === 'app' ? 1 : 0);
     blocker(await sliceGate(run, 'value', ['--checkout', 'app=' + peer.dir], 1), 'SLICE_CHECKOUT_MISMATCH');
@@ -296,6 +366,50 @@ test('slice refs require the matching worktree only when a configured check appl
       blocker(await cli(['build-gate', '--run', run, '--' + flag, 'app=HEAD'], 2), 'CLI_USAGE');
     }
   }
+});
+
+test('slice checkout normalizes subdirectories and aliases, and rejects Git metadata and non-worktrees', async (t) => {
+  const { dir, app, start } = setup(t);
+  const context = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  t.after(() => { if (context !== undefined) process.env.NODE_TEST_CONTEXT = context; });
+  write(join(app.dir, 'test', 'root.test.mjs'), 'throw new Error("Root test ran");\n');
+  write(join(app.dir, 'src', 'fixture.mjs'), 'export const fixture = true;\n');
+  gitTest(app.dir, 'branch', '-f', 'baseline', commit(app.dir, 'Add root and nested fixtures'));
+  write(join(app.dir, 'value.mjs'), 'export const value = 3;\n');
+  const tree = worktree(dir, app, 'slice worktree', commit(app.dir, 'Revise the value'));
+  const link = join(dir, 'worktree alias');
+  symlinkSync(tree, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const layer = join(dir, 'layer');
+  write(join(layer, 'ghostship.json'), { checks: [{ id: 'tests', argv: [process.execPath, '--test'] }] });
+  const run = await start(['--workers', '2', '--project', layer]);
+  await saveBrief(run);
+  await savePlan(run, [valueSlice]);
+  for (const checkout of [join(tree, 'src'), link]) {
+    const result = await sliceGate(run, 'value', ['--checkout', checkout], 1);
+    blocker(result, 'LAYER2_CHECK_FAILED');
+    assert.match(readFileSync(result.checks[0].logs.stdout, 'utf8'), /Root test ran/);
+  }
+  for (const checkout of [join(app.dir, '.git'), dir]) {
+    blocker(await sliceGate(run, 'value', ['--checkout', checkout], 1), 'SLICE_CHECKOUT_MISMATCH');
+  }
+});
+
+test('slice checks fail if a successful check leaves a clean worktree at a different HEAD', async (t) => {
+  const { dir, app, start } = setup(t);
+  const tree = worktree(dir, app, 'slice worktree', app.head);
+  const layer = join(dir, 'layer');
+  const script = 'require("node:child_process").execFileSync("git", ["checkout", "--detach", process.argv[1]])';
+  write(join(layer, 'ghostship.json'), { checks: [{ id: 'move-head', argv: [process.execPath, '-e', script, app.base] }] });
+  const run = await start(['--workers', '2', '--project', layer]);
+  await saveBrief(run);
+  await savePlan(run, [valueSlice]);
+  const result = await sliceGate(run, 'value', ['--checkout', tree], 1);
+  assert.equal(result.checks[0].status, 'pass');
+  assert.deepEqual(result.checks[1], { id: 'worktree', repo: 'app', status: 'fail', code: 'BUILD_HEAD_CHANGED' });
+  blocker(result, 'BUILD_HEAD_CHANGED');
+  assert.equal(gitTest(tree, 'status', '--porcelain'), '');
+  assert.equal(gitTest(tree, 'rev-parse', 'HEAD'), app.base);
 });
 
 test('a later wave may subtract only an ancestral base with changes covered by earlier waves', async (t) => {

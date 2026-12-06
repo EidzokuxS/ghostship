@@ -117,8 +117,9 @@ async function main() {
   if (jsonMode) process.stdout.write(jsonLine(verdict));
   else {
     const outcome = verdict.stale ? 'STALE' : verdict.outcome.toUpperCase();
+    const label = verdict.engine?.slice ? stage + ' (slice ' + verdict.engine.slice + ')' : stage;
     const lines = [
-      ...(stage === 'next' && !verdict.block && !verdict.stale ? [] : [stage + ': ' + outcome + (verdict.run ? ' ' + verdict.run : '')]),
+      ...(stage === 'next' && !verdict.block && !verdict.stale ? [] : [label + ': ' + outcome + (verdict.run ? ' ' + verdict.run : '')]),
       ...(verdict.baseDrift ? ['Base ref has moved since start.'] : []),
       ...verdict.staleReasons, ...verdict.warnings,
       ...verdict.blockers.map(({ code, message }) => code + ': ' + message), ...verdict.next,
