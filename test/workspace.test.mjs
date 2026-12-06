@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkWorkspaceIgnore, loadLayer2, parseRepoSpec, resolveAndPinKit, resolveRepos } from '../lib/workspace.mjs';
 import { pathKey, readJson, sha256 } from '../lib/platform.mjs';
-import { cli, commit, fixture, gitTest, repoFixture, write } from './helpers.mjs';
+import { briefSpec, buildCli, cli, commit, fixture, gitTest, kitDirectory, repoFixture, write } from './helpers.mjs';
 
 test('repo specifications split at the first equals and the last at sign', (t) => {
   const dir = fixture(t);
@@ -14,6 +14,29 @@ test('repo specifications split at the first equals and the last at sign', (t) =
     'app=' + path + '@main@{1}', 'app=' + path + '@{1}']) {
     assert.throws(() => parseRepoSpec(spec), { code: 'INVALID_REPO_SPEC' });
   }
+});
+
+test('start with @HEAD pins the base for build-gate after a commit on main', async (t) => {
+  const dir = fixture(t);
+  const repo = repoFixture(join(dir, 'app'));
+  const idea = write(join(dir, 'idea.md'), 'Update the value.\n');
+  const start = await cli(['start', '--workspace', dir, '--idea', idea, '--kit', kitDirectory(),
+    '--repo', 'app=' + repo.dir + '@HEAD']);
+  const ledger = join(start.run, 'ledger.jsonl');
+  const init = JSON.parse(readFileSync(ledger, 'utf8'));
+  const brief = write(join(dir, 'brief.json'), briefSpec());
+  await cli(['brief', '--run', start.run, '--file', brief]);
+
+  write(join(repo.dir, 'value.mjs'), 'export const value = 3;\n');
+  const headSha = commit(repo.dir, 'Revise the value');
+  const build = await buildCli(start.run);
+  assert.equal(build.engine.files, 1);
+  assert.equal(build.inputs.repos[0].headSha, headSha);
+  assert.equal(build.inputs.repos[0].baseSha, repo.head);
+  assert.equal(build.baseDrift, false);
+  assert.equal(init.repos[0].baseRef, repo.head);
+  assert.equal(Object.hasOwn(init.repos[0], 'pinnedHead'), false);
+  assert.ok(start.warnings.includes('BASE_HEAD_PINNED: app pinned @HEAD to ' + repo.head));
 });
 
 test('non-Git workspace passes and Git metadata directory blocks', async (t) => {

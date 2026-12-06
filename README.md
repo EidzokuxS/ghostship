@@ -17,6 +17,8 @@ ghostship next --run '<run directory>'
 
 Give each repository a distinct `--repo` ID. The workspace defaults to the current directory and can be set with `--workspace`. Runs go under its `.ghostship/runs/`. If the workspace is in a Git worktree, ignore `.ghostship/` and keep that directory free of tracked files. Review and verification use source repositories read-only.
 
+`@HEAD` pins the base to the current commit SHA at `start`. To follow a moving ref, use a branch or remote ref such as `@origin/main`.
+
 `next` prints the commands for the current run. Review preparation requires a passing brief, a full build gate, and any required contract and plan. Produce the requested findings files and use `review gate`. If Kit requests a filter, the verdict points to its brief. If QA is required, use `qa prep` and submit results with `qa gate`. A retest uses the previous QA result. `verify` binds the final evidence to the current revisions and writes `ship-receipt.json` on success.
 
 ## Brief and build gate
