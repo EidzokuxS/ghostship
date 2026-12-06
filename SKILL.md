@@ -14,6 +14,8 @@ the work in front of you:
 - [Stranger](skills/stranger.md) independently tests the first ten minutes from
   the user's side of the surface.
 - [Refine](skills/refine.md) improves a specific feature in an existing product.
+- [Dream](skills/dream.md) consolidates real outcomes offline, promoting proven
+  patterns into packs and pruning stale scaffolding.
 - [Browser interactive pack](skills/packs/browser-interactive.md) covers browser
   input, focus, sound, and timing for surfaces that need it.
 
