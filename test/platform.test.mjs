@@ -1,61 +1,80 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createConnection } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { assertDashSafe, dashSafe, git, pathKey, readJson, runNode, sha256, writeAtomic, writeExclusive } from '../lib/platform.mjs';
-import { fixture, repoFixture, write } from './helpers.mjs';
+import { ensureDir, killTree, pathKey, resolvePlaywright, runCommand, writeAtomic } from '../lib/platform.mjs';
 
-test('Git receives read-only and noninteractive environment settings', async (t) => {
-  const dir = fixture(t);
-  const repo = repoFixture(join(dir, 'repo with spaces')).dir;
-  const trace = join(dir, 'trace.jsonl');
-  const result = await git(repo, ['status', '--porcelain'], { env: {
-    GIT_OPTIONAL_LOCKS: '1', GIT_TRACE2_EVENT: trace, GIT_TRACE2_ENV_VARS: 'GIT_OPTIONAL_LOCKS,GIT_TERMINAL_PROMPT,GCM_INTERACTIVE',
-  } });
-  assert.equal(result.exitCode, 0);
-  const settings = Object.fromEntries(readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse)
-    .filter(({ event }) => event === 'def_param').map(({ param, value }) => [param, value]));
-  assert.deepEqual(settings, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' });
-  assert.throws(() => git(repo, ['commit', '--allow-empty']), /read-only/);
+test('killTree terminates a child and closes a live socket owned by its descendant', { timeout: 8000 }, async (t) => {
+  const descendant = [
+    "const server = require('node:net').createServer(() => {});",
+    "server.listen(0, '127.0.0.1', () => process.send(server.address().port));",
+  ].join('\n');
+  const parent = [
+    "const { fork } = require('node:child_process');",
+    "const child = fork('-e', [process.argv[1]], { execArgv: [] });",
+    "child.on('message', (port) => process.stdout.write(String(port)));",
+  ].join('\n');
+  const child = spawn(process.execPath, ['-e', parent, descendant], { windowsHide: true });
+  t.after(() => killTree(child));
+  const [port] = await once(child.stdout, 'data');
+  const socket = createConnection({ port: Number(port), host: '127.0.0.1' });
+  t.after(() => socket.destroy());
+  await once(socket, 'connect');
+  let socketError;
+  socket.on('error', (error) => { socketError = error; });
+  const ended = Promise.all([once(child, 'exit'), new Promise((done) => socket.once('close', done))]);
+  await killTree(child);
+  await ended;
+  assert.ok(!socketError || socketError.code === 'ECONNRESET');
+  assert.ok(child.signalCode || child.exitCode !== 0);
 });
 
-test('Node uses its current executable, preserves options and separates streams', async (t) => {
-  const dir = fixture(t);
-  const script = write(join(dir, 'script.mjs'), 'console.log(JSON.stringify([process.execPath, process.env.NODE_OPTIONS]));\nconsole.error("stderr");\nprocess.exitCode = 4;\n');
-  const result = await runNode(script, []);
-  assert.deepEqual(JSON.parse(result.stdout), [process.execPath, process.env.NODE_OPTIONS ?? null]);
-  assert.equal(result.stderr.trim(), 'stderr');
-  assert.equal(result.exitCode, 4);
-  assert.equal(result.signal, null);
-  assert.equal(result.timedOut, false);
-  const slow = write(join(dir, 'slow.mjs'), 'setTimeout(() => {}, 4000);\n');
-  assert.equal((await runNode(slow, [], { timeout: 100 })).timedOut, true);
+test('runCommand returns output and reports reaching its timeout', async () => {
+  const result = await runCommand([process.execPath, '-e', "process.stdout.write('hello')"]);
+  assert.deepEqual(result, { stdout: 'hello', stderr: '', exitCode: 0, signal: null, timedOut: false, error: null });
+  const timed = await runCommand([process.execPath, '-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 200 });
+  assert.equal(timed.timedOut, true);
+  assert.ok(timed.signal || timed.exitCode !== 0);
 });
 
-test('BOM JSON, path identity, and dash safety', async (t) => {
-  const dir = fixture(t);
-  const file = write(join(dir, 'sample.json'), '\uFEFF{"ok":true}');
-  assert.deepEqual(await readJson(file), { ok: true });
-  assert.equal(pathKey(dir + '/'), pathKey(join(dir, '.')));
-  assert.doesNotMatch(pathKey(dir), /\\|\/$/);
-  if (process.platform === 'win32') assert.equal(pathKey(dir), pathKey(dir.toUpperCase()));
-  assert.equal(dashSafe('a-b'), true);
-  for (const dash of ['\u2013', '\u2014']) {
-    assert.equal(dashSafe(dash), false);
-    assert.throws(() => assertDashSafe(dash), /disallowed/);
-  }
+test('writeAtomic replaces a byte-for-byte artifact and leaves no temporary file', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ghostship-atomic-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'captures');
+  await ensureDir(dir);
+  const file = join(dir, 'sheet.png');
+  await writeAtomic(file, 'previous');
+  const bytes = Buffer.from([0x89, 0xff, 0x0d, 0x0a]);
+  await writeAtomic(file, bytes);
+  assert.deepEqual(await readFile(file), bytes);
+  assert.deepEqual(await readdir(dir), ['sheet.png']);
+  assert.equal(pathKey(join(dir, '..', 'captures', 'sheet.png')), pathKey(file));
 });
 
-test('Atomic replacement normalizes LF, cleans up and exclusive writes preserve existing content', async (t) => {
-  const dir = fixture(t);
-  const file = join(dir, 'data.txt');
-  await writeExclusive(file, 'first');
-  await assert.rejects(writeExclusive(file, 'second'), { code: 'EEXIST' });
-  assert.equal(readFileSync(file, 'utf8'), 'first');
-  await writeAtomic(file, 'one\r\ntwo\r');
-  assert.equal(readFileSync(file, 'utf8'), 'one\ntwo\n');
-  assert.equal(sha256(readFileSync(file)), sha256('one\ntwo\n'));
-  await assert.rejects(writeAtomic(file, '\u2014'), /disallowed/);
-  await assert.rejects(writeAtomic(dir, 'cannot replace a directory'));
-  assert.deepEqual(readdirSync(dir).sort(), ['data.txt', 'gitconfig']);
+test('resolvePlaywright honors explicit and environment paths and searches ancestors', async (t) => {
+  const old = process.env.GHOSTSHIP_PLAYWRIGHT;
+  t.after(() => {
+    if (old === undefined) delete process.env.GHOSTSHIP_PLAYWRIGHT;
+    else process.env.GHOSTSHIP_PLAYWRIGHT = old;
+  });
+  const root = await mkdtemp(join(tmpdir(), 'ghostship-browser-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'app', 'dist');
+  const modules = join(root, 'node_modules');
+  const core = join(modules, 'playwright-core');
+  const full = join(root, 'local browser', 'playwright');
+  await Promise.all([target, core, full].map(ensureDir));
+  await writeFile(join(core, 'index.js'), 'module.exports = { chromium: "core" }');
+  await writeFile(join(full, 'index.js'), 'module.exports = { chromium: "full" }');
+
+  delete process.env.GHOSTSHIP_PLAYWRIGHT;
+  assert.equal((await resolvePlaywright({ cwd: target })).chromium, 'core');
+  assert.equal((await resolvePlaywright({ cwd: root, playwright: 'node_modules' })).chromium, 'core');
+  process.env.GHOSTSHIP_PLAYWRIGHT = full;
+  assert.equal((await resolvePlaywright({ cwd: target })).chromium, 'full');
+  assert.equal((await resolvePlaywright({ cwd: target, playwright: join(core, 'index.js') })).chromium, 'core');
 });

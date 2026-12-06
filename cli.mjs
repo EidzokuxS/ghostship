@@ -1,156 +1,92 @@
 #!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { runBench } from './lib/bench.mjs';
-import { blockedVerdict, createVerdict, exitCode } from './lib/gate.mjs';
-import { Blocker, escapeDashes, jsonLine, pathKey } from './lib/platform.mjs';
-import { readRun, runStage, startRun } from './lib/run.mjs';
+import { diffSnapshots, strip, sweep } from './lib/sense.mjs';
 
-const str = { type: 'string' };
-const many = { type: 'string', multiple: true };
-const bool = { type: 'boolean' };
-const run = { run: str };
-export const COMMANDS = {
-  start: { workspace: str, idea: str, repo: many, project: str, kit: str, profile: str, slug: str, workers: str,
-    world: bool, loop: bool, 'no-kit': bool, 'max-orbits': str, 'require-lens': bool, vendor: str },
-  status: { ...run, profile: str, reason: str },
-  next: run,
-  review: {
-    prep: { ...run, model: str, 'mr-desc': str, delta: bool, prior: str, 'rebased-from': str, escalate: str,
-      'force-system': bool, 'allow-large': bool },
-    gate: { ...run, findings: many, filter: str, disposition: str },
-  },
-  qa: {
-    prep: { ...run, risks: str, retest: str },
-    gate: { ...run, results: str, risks: str, prev: str, escalate: bool },
-  },
-  verify: { ...run, 'qa-run': str, 'skip-qa': str, waiver: str, 'visual-approval': str },
-  bench: {
-    'build-corpus': { out: str },
-    prepare: { manifest: str, out: str, arm: str, vendor: str, runs: str, split: str, cases: str, mode: str },
-    anonymize: { trials: str, out: str, 'key-out': str, seed: str },
-    score: { trials: str, out: str, 'blind-key': str, critic: many, baseline: str, 'require-critics': bool },
-  },
-  brief: { ...run, file: str, answer: str, authority: str },
-  amend: { ...run, file: str, 'add-write': many, budget: str, reason: str, approve: bool },
-  'build-gate': { ...run, slice: str, checkout: many, head: many, base: many },
-  contract: { ...run, file: str, critic: str },
-  plan: { ...run, file: str },
-  world: {
-    spec: { ...run, file: str, lens: many, approve: bool, reason: str },
-    check: { ...run, observe: str, hypothesis: str, pivot: str, lens: many },
-    reinject: run,
-  },
-  loop: {
-    init: { ...run, file: str, answer: str, authority: str, lens: many, approve: bool, reason: str },
-    ref: { ...run, id: str, file: str, topic: str, url: str, axis: str },
-    orbit: { ...run, kind: str, hypothesis: str, pivot: str, observe: str, lens: many, ref: many },
-    reinject: run,
-  },
-};
-
-const usage = [
-  'ghostship start --idea <file> --repo <id>=<absPath>@<baseRef> [--repo ...] [--workspace <dir>]',
-  '                [--project <dir>] [--kit <dir>] [--profile quick|standard|critical] [--slug <name>] [--workers <n>]',
-  '                [--world | --loop [--max-orbits <n>]] [--no-kit] [--require-lens] [--vendor <name>]',
-  'ghostship status --run <absRunDir> [--profile <higher-profile> --reason <reason>]',
-  'ghostship next --run <absRunDir>',
-  'ghostship brief --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>])',
-  'ghostship amend --run <absRunDir> (--file <file> | --add-write <repo:path|path> ... [--budget <lines>] --reason <text>) [--approve]',
-  'ghostship contract --run <absRunDir> --file <file> [--critic <file>]',
-  'ghostship plan --run <absRunDir> --file <file>',
-  'ghostship world spec --run <absRunDir> --file <file> [--lens <file> ...] [--approve --reason <text>]',
-  'ghostship world check --run <absRunDir> [--observe <file>] [--hypothesis <text>] [--pivot <text>] [--lens <file> ...]',
-  'ghostship world reinject --run <absRunDir>',
-  'ghostship loop init --run <absRunDir> (--file <file> | --answer <id>=<option> [--authority <note>]) [--lens <file> ...] [--approve --reason <text>]',
-  'ghostship loop ref --run <absRunDir> --id <id> --file <file> --topic <text> [--url <url>] [--axis <id>]',
-  'ghostship loop orbit --run <absRunDir> [--kind baseline|step|pivot] [--hypothesis <text>] [--pivot <reason>] [--observe <file>] [--lens <file> ...] [--ref <id> ...]',
-  'ghostship loop reinject --run <absRunDir>',
-  'ghostship build-gate --run <absRunDir> [--slice <id> [--checkout [repo=]<path>] [--head [repo=]<ref>] [--base [repo=]<ref>]]',
-  'ghostship review prep --run <absRunDir> [--model <name>] [--mr-desc <file>] [--allow-large]',
-  '                      [--delta [--prior <reviewDir>] [--escalate <reason>] [--force-system] | --rebased-from <reviewDir>]',
-  'ghostship review gate --run <absRunDir> --findings <file> [--findings ...] [--filter <file>] [--disposition <file>]',
-  'ghostship qa prep --run <absRunDir> [--risks <file>] [--retest <qa-final.json>]',
-  'ghostship qa gate --run <absRunDir> --results <file> [--risks <file>] [--prev <qa-final.json>] [--escalate]',
-  'ghostship verify --run <absRunDir> [--qa-run <qaDir> | --skip-qa <reason>] [--waiver <file>] [--visual-approval <file>]',
-  'ghostship bench build-corpus --out <dir>',
-  'ghostship bench prepare --manifest <file> --out <dir> --arm <name> [--vendor <name>] [--runs <K>]',
-  '                        [--split train|heldout|all] [--cases <csv>] [--mode record-control|evaluate]',
-  'ghostship bench anonymize --trials <file> --out <dir> [--key-out <file>] [--seed <hex>]',
-  'ghostship bench score --trials <file> --out <dir> [--blind-key <file>] [--critic <file> ...] [--baseline <file>] [--require-critics]',
-  'Every command accepts --json.',
+const help = [
+  'Ghostship records evidence from a running surface.',
+  '',
+  'ghostship sense strip --url <url> --out <dir>',
+  '  [--frames 8] [--interval 200] [--viewport 1280x720] [--script <file>]',
+  '  [--audio] [--fps-ms 1200] [--wait-ms 800]',
+  '  Writes sheet.png and sense.json.',
+  '',
+  'ghostship sense sweep --url <url> --out <dir>',
+  '  [--keys Escape,KeyE] [--gap 250 | --gaps 120,500] [--dwell 2000]',
+  '  [--snapshot-expr <js>] [--setup-script <file>]',
+  '  Writes sweep.json.',
+  '',
+  'Browser options: [--cwd <dir>] [--playwright <path>]',
+  '',
+  'ghostship sense diff <before.json> <after.json> [--ignore <path1,path2>] [--json]',
 ].join('\n');
 
-function required(values, name) {
-  const value = values[name];
-  if (!value || Array.isArray(value) && (!value.length || value.some((entry) => !entry.trim())) ||
-      typeof value === 'string' && !value.trim()) {
-    throw new Blocker('CLI_USAGE', 'Supply --' + name + '.');
+const string = { type: 'string' };
+const boolean = { type: 'boolean' };
+const browser = { url: string, out: string, cwd: string, playwright: string };
+const commands = {
+  strip: { ...browser, frames: string, interval: string, viewport: string, script: string,
+    audio: boolean, 'fps-ms': string, 'wait-ms': string },
+  sweep: { ...browser, keys: string, gap: string, gaps: string, dwell: string,
+    'snapshot-expr': string, 'setup-script': string },
+  diff: { ignore: string, json: boolean },
+};
+
+function integer(value, name, minimum = 0) {
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed < minimum || parsed > 2_147_483_647) {
+    throw new Error(name + ' requires an integer from ' + minimum + ' to 2147483647.');
   }
+  return parsed;
 }
 
-async function main() {
-  const jsonMode = process.argv.includes('--json');
-  const args = process.argv.slice(2).filter((arg) => arg !== '--json');
-  const command = args.shift();
-  let stage = command ?? 'cli';
-  let values;
-  let verdict;
-  try {
-    if (command === undefined || command === '--help') {
-      if (args.length || (!command && jsonMode)) throw new Blocker('CLI_USAGE', 'Choose a command.');
-      if (!jsonMode) { console.log(usage); return; }
-      verdict = createVerdict({ stage: 'help', outcome: 'pass', next: usage.split('\n') });
-    } else {
-      if (!Object.hasOwn(COMMANDS, command)) throw new Blocker('CLI_USAGE', 'Unknown command: ' + command);
-      let schema = COMMANDS[command];
-      if (!Object.hasOwn(schema, 'run') && command !== 'start') {
-        const action = args.shift();
-        if (!Object.hasOwn(schema, action)) throw new Blocker('CLI_USAGE', 'Choose ' + command + ' action: ' + Object.keys(schema).join(', '));
-        stage += '-' + action;
-        schema = schema[action];
-      }
-      try { ({ values } = parseArgs({ args, options: schema })); }
-      catch (error) { throw new Blocker('CLI_USAGE', error.message); }
-      for (const [name, value] of Object.entries(values)) {
-        if (typeof value !== 'boolean' && name !== 'workers' && !(stage === 'world-spec' && name === 'reason')) required(values, name);
-      }
-      if (command === 'start') {
-        required(values, 'idea');
-        verdict = await startRun(values);
-      } else if (command === 'bench') {
-        required(values, 'out');
-        if (stage !== 'bench-build-corpus') required(values, stage === 'bench-prepare' ? 'manifest' : 'trials');
-        if (stage === 'bench-prepare') required(values, 'arm');
-        verdict = await runBench(stage, values);
-      } else {
-        required(values, 'run');
-        if (['contract', 'plan', 'world-spec', 'loop-ref'].includes(stage)) required(values, 'file');
-        if (stage === 'loop-ref') for (const name of ['id', 'topic']) required(values, name);
-        if (stage === 'review-gate') required(values, 'findings');
-        if (stage === 'qa-gate') required(values, 'results');
-        verdict = ['status', 'next', 'world-reinject', 'loop-reinject'].includes(stage)
-          ? await readRun(stage, values) : await runStage(stage, values);
-      }
+function csv(value) {
+  return value.split(',').map((part) => part.trim()).filter(Boolean);
+}
+
+async function main(args) {
+  if (!args.length || args.includes('--help') || args.includes('-h')) {
+    console.log(help);
+    return;
+  }
+  const [noun, verb, ...flags] = args;
+  if (noun !== 'sense' || !Object.hasOwn(commands, verb)) throw new Error('See ghostship --help for commands.');
+  const { values, positionals } = parseArgs({ args: flags, options: commands[verb], allowPositionals: verb === 'diff' });
+  if (verb === 'diff') {
+    if (positionals.length !== 2) throw new Error('sense diff requires two JSON files.');
+    const [before, after] = await Promise.all(positionals.map(async (file) => JSON.parse(await readFile(file, 'utf8'))));
+    const changes = diffSnapshots(before, after, { ignore: csv(values.ignore ?? '') });
+    if (values.json) console.log(JSON.stringify(changes, null, 2));
+    else for (const { path, kind, before, after } of changes) {
+      const from = kind === 'added' ? '' : JSON.stringify(before);
+      const to = kind === 'removed' ? '' : JSON.stringify(after);
+      console.log(kind + ' ' + path + '  ' + from + ' -> ' + to);
     }
-  } catch (error) {
-    verdict = blockedVerdict(error, { stage, run: values?.run ? resolve(values.run) : null });
+    return;
   }
-  if (jsonMode) process.stdout.write(jsonLine(verdict));
-  else {
-    const outcome = verdict.stale ? 'STALE' : verdict.outcome.toUpperCase();
-    const label = verdict.engine?.slice ? stage + ' (slice ' + verdict.engine.slice + ')' : stage;
-    const lines = [
-      ...(stage === 'next' && !verdict.block && !verdict.stale ? [] : [label + ': ' + outcome + (verdict.run ? ' ' + verdict.run : '')]),
-      ...(verdict.baseDrift ? ['Base ref has moved since start.'] : []),
-      ...verdict.staleReasons, ...verdict.warnings,
-      ...verdict.blockers.map(({ code, message }) => code + ': ' + message),
-      ...(verdict.engine?.reinjectLines ?? []), ...verdict.next,
-    ];
-    if (lines.length) process.stdout.write(escapeDashes(lines.join('\n')) + '\n');
+
+  if (!values.url || !values.out) throw new Error('sense ' + verb + ' requires --url and --out.');
+  const cwd = resolve(values.cwd ?? '.');
+  const options = { cwd, url: values.url, out: resolve(cwd, values.out), playwright: values.playwright };
+  if (verb === 'strip') {
+    const size = (values.viewport ?? '1280x720').split('x');
+    if (size.length !== 2) throw new Error('--viewport requires WIDTHxHEIGHT.');
+    return strip({ ...options, viewport: { width: integer(size[0], '--viewport', 1), height: integer(size[1], '--viewport', 1) },
+      frames: integer(values.frames ?? '8', '--frames', 1), interval: integer(values.interval ?? '200', '--interval'),
+      audio: Boolean(values.audio), fpsMs: integer(values['fps-ms'] ?? '1200', '--fps-ms'),
+      waitMs: integer(values['wait-ms'] ?? '800', '--wait-ms'), script: values.script && resolve(cwd, values.script) });
   }
-  process.exitCode = exitCode(verdict);
+
+  const keys = csv(values.keys ?? 'Escape,KeyE');
+  if (values.gap && values.gaps) throw new Error('Choose --gap or --gaps.');
+  const gaps = csv(values.gaps ?? values.gap ?? '250').map((gap) => integer(gap, '--gap'));
+  if (!keys.length || !gaps.length) throw new Error('Provide at least one key and one gap.');
+  return sweep({ ...options, keys, gaps, dwell: integer(values.dwell ?? '2000', '--dwell'),
+    snapshotExpr: values['snapshot-expr'], setupScript: values['setup-script'] && resolve(cwd, values['setup-script']) });
 }
 
-if (process.argv[1] && pathKey(process.argv[1]) === pathKey(fileURLToPath(import.meta.url))) await main();
+try { await main(process.argv.slice(2)); } catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
