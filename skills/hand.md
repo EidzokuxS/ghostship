@@ -57,8 +57,10 @@ Feed the map from three channels:
   timing, shared state, or another user path. Follow the dependency when it
   bears on the ask.
 - **Hand, taste.** Use the product yourself and compare with the reference.
-  Look for pacing, clarity, and whether individually working pieces belong
-  together. Try the handoff between sub-worlds.
+  Judge the live result against real-world common sense for the domain, not
+  merely whether the items in your charter appeared. Look for pacing, clarity,
+  and whether individually working pieces belong together. Try the handoff
+  between sub-worlds.
 
 Keep hypotheses provisional. If a concern is easy to encounter, go encounter
 it. If two symptoms have one cause, give that cause one owner. If a seam

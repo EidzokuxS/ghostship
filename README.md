@@ -7,7 +7,10 @@ Start with [SKILL.md](SKILL.md). The Hand keeps the user's ask, emerging
 problems, and observations in one living `.ghostship/WORLD.md`. Makers work
 from fresh context and leave atomic Git commits. A Stranger tries the first
 ten minutes independently. Use [Refine](skills/refine.md) for a focused change
-to an existing feature.
+to an existing feature, [Dream](skills/dream.md) for offline consolidation and
+pruning, and optional packs under `skills/packs/` (such as
+[interactive.md](skills/packs/interactive.md)) only when the domain calls for
+them.
 
 ## Run locally
 
@@ -20,7 +23,8 @@ directory, its entry file, or the directory containing the packages.
 Otherwise Ghostship looks up from the current directory or `--cwd`.
 Browser command output and script paths are relative to that directory.
 The browser is headless Chrome when available, with bundled Chromium as a
-fallback. `sense diff` runs with Node alone.
+fallback, and virtualizes pointer lock by default so headless runs do not grab
+the host OS cursor. `sense diff` runs with Node alone.
 
 ## Sense
 

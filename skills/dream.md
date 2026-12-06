@@ -1,57 +1,67 @@
 # Dream
 
-Use this route offline after a finished build, benchmark, or human review - never
-during an active coding pass. Like sleep consolidation, Dream turns raw run
-outcomes into sharper skills and thinner scaffolding without growing a junk drawer.
+Offline consolidation for Ghostship skills. Run after completed tasks or on a
+quiet schedule - never during an active build. Dream keeps the skill library
+sharp, small, and cross-domain instead of letting one-off fixes pile up.
 
-## Inputs (Real Outcomes Only)
+## Strict Caps (Hard Ceilings)
 
-Read only grounded evidence from completed runs:
+Every shared file has a strict size budget so the agent never drowns in rules:
 
-- What escaped the Stranger and was caught later by a human (with repro & clip).
-- What genuinely lifted perceived quality or saved cost/time.
-- What wasted turns, repeated noise, or failed to change the final result.
-- Explicit user taste corrections from the conversation.
+- `SKILL.md` (progressive-disclosure index): <= 40 lines.
+- Core role skills (`skills/*.md`): <= 120 lines each.
+- Domain packs (`skills/packs/*.md`): <= 60 lines each, loaded only on demand.
+- Optional `TASTE.md` (cross-project user preferences): <= 40 lines.
 
-Ignore theoretical ideas, unverified opinions, and one-off hacks tied to a single
-repository's quirk.
+**60% Condensation Rule:** Before adding a line to any file already above 60%
+of its cap, merge or delete an older, weaker, or redundant line first (1 in ->
+1 out).
 
-## Three Operations
+## Three-Phase Filter (Light -> Deep -> REM)
 
-Keep every dream pass small, reversible, and committed cleanly in Git so a bad
-lesson can be reverted in one command.
+Never promote a finding straight from one run into core skills.
 
-### 1. Promote (Escape or Win -> Pack/Skill)
+### Phase 1 - Light (Stage Raw Outcomes)
 
-When an observed failure or technique generalizes across projects:
+Collect only grounded evidence from completed runs or human feedback into a
+local staging file (`.ghostship/dream-staging.md`, never committed to core):
 
-- Add at most one crisp, concrete bullet to the matching domain pack under
-  `skills/packs/` (or the relevant role skill), citing the failure class it
-  prevents - never copy project-specific code or domain jargon into core skills.
-- Keep one-off workarounds out of shared skills; leave them in that project's
-  own notes.
+- Escapes missed by the Stranger and caught by a human (with repro/evidence).
+- Practices that clearly raised quality or cut cost/time.
+- Rules or steps that burned tokens without changing the outcome.
 
-### 2. Prune & Merge (Remove Scaffolding)
+### Phase 2 - Deep (Score & Reject One-Offs)
 
-Before adding a line, look for lines to cut:
+Filter every staged candidate on three tests; drop anything that fails:
 
-- Merge overlapping bullets and resolve contradictions across `skills/` and
-  `skills/packs/`.
-- Delete any rule that models already follow unasked, or any check whose token
-  cost produced no observable improvement in real outcomes.
-- Respect the Reader Test: never let Dream introduce closed forms, receipts, or
-  mandatory checklists.
+1. **Durability:** Does this still matter next month, or is it a one-off repo
+   workaround?
+2. **Transfer Test (for core skills):** Would this exact rule make sense across
+   unrelated domains (compute kernels, ops/automation, backend data, live UI)?
+   If it only applies to one environment or surface, it cannot enter core - it
+   belongs in a domain pack under `skills/packs/` or dies in staging.
+3. **Reader Test:** Would a human or maker genuinely act on this, or is it
+   bureaucracy disguised as a rule? Reject closed forms, receipts, and verdicts.
 
-### 3. Distill Taste Memory (Optional, Capped)
+### Phase 3 - REM (Promote Across Runs & Prune)
 
-If recurring user preferences appear across multiple runs (layout restraint,
-copy tone, feel priorities, interaction ergonomics), maintain one compact
-`TASTE.md` capped at ~60 lines. Replace stale entries instead of appending.
+- **Core promotion requires >= 2 distinct runs:** Only promote a pattern into
+  `skills/*.md` when the same *class* of failure or win recurs across at least
+  two distinct tasks/projects, phrased as a general principle - never as a
+  single-feature patch.
+- **Pack promotion:** Platform-specific escapes (e.g., OS cursor hijacking,
+  terminal PTY quirks, GPU profiler traps) may enter the matching
+  `skills/packs/<domain>.md` once reproduced reliably, keeping `SKILL.md` to a
+  single index line per pack.
+- **Decay & Auto-Pruning:** Review existing bullets and packs every REM cycle.
+  Delete any rule models already follow unasked, any pack unused across recent
+  cycles, or any check with no measurable lift.
 
-## Output of a Dream Pass
+## Output
 
-Leave one small Git commit (or diff for review) plus a 5-line summary:
+Keep every Dream pass as one small, reviewable Git commit on a branch (never
+blindly force-pushing to `main`) with a 3-line summary:
 
-- Promoted (what real escape/win earned a line and where).
-- Pruned (what stale or redundant scaffolding was deleted).
-- Untouched (one-off findings intentionally kept local).
+- **Staged** (kept local, waiting for recurrence).
+- **Promoted** (what cleared Deep + REM and where).
+- **Pruned** (what stale or redundant scaffolding was cut).
