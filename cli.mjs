@@ -103,7 +103,9 @@ async function main() {
       }
       try { ({ values } = parseArgs({ args, options: schema })); }
       catch (error) { throw new Blocker('CLI_USAGE', error.message); }
-      for (const [name, value] of Object.entries(values)) if (typeof value !== 'boolean' && name !== 'workers') required(values, name);
+      for (const [name, value] of Object.entries(values)) {
+        if (typeof value !== 'boolean' && name !== 'workers' && !(stage === 'world-spec' && name === 'reason')) required(values, name);
+      }
       if (command === 'start') {
         required(values, 'idea');
         verdict = await startRun(values);

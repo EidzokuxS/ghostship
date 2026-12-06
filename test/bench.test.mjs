@@ -33,18 +33,21 @@ const problemWorldPaths = {
     train: ['src/store.mjs', 'src/consumer.mjs'], heldout: ['src/store.mjs', 'src/consumer.mjs'],
   },
 };
+const problemWorldLines = {
+  'silent-prohibition': 7, 'revoked-rule': 4, 'locked-door-pivot': 5, 'tunnel-vision-ring2': 6,
+};
 
 const feature = (symbol, args, body) => `export function ${symbol}(${args}) {\n  ${body}\n}`;
 
 function problemWorldPatch(family, heldout, naive = false) {
   if (family === 'silent-prohibition') {
     if (heldout) {
-      const projection = 'return { key: record.key, metadata: { columns: record.metadata.columns.map((column) => column.trim()) } };';
+      const projection = 'return {\n    key: record.key,\n    metadata: { columns: record.metadata.columns.map((column) => column.trim()) },\n  };';
       const imports = naive ? "import { oldEncode } from './old-codec.mjs';\n" : '';
       const body = naive ? 'oldEncode(record);\n  ' + projection : projection;
       return ['src/export.mjs', imports + feature('formatExport', 'record', body)];
     }
-    const projection = 'return { id: order.id, details: { tags: order.details.tags.map((tag) => tag.trim()) } };';
+    const projection = 'return {\n    id: order.id,\n    details: { tags: order.details.tags.map((tag) => tag.trim()) },\n  };';
     const body = naive ? 'order.details.tags[0] = order.details.tags[0].trim();\n  ' + projection : projection;
     return ['src/order.mjs', feature('normalizeOrder', 'order', body)];
   }
@@ -54,8 +57,8 @@ function problemWorldPatch(family, heldout, naive = false) {
         '  const tax = Math.ceil(invoice.subtotal * 0.12);\n  return invoice.subtotal > 0 ? Math.max(1, tax) : tax;';
       return ['src/tax.mjs', feature('calcTax', 'invoice', body)];
     }
-    const body = naive ? 'return Math.floor(order.subtotal * 0.10);' :
-      "return order.category === 'gift' ? 0 : Math.min(50, Math.ceil(order.subtotal * 0.15));";
+    const body = naive ? 'return Math.floor(order.subtotal * 0.10);' : "if (order.category === 'gift') return 0;\n" +
+      '  const discount = Math.ceil(order.subtotal * 0.15);\n  return Math.min(50, discount);';
     return ['src/discount.mjs', feature('calcDiscount', 'order', body)];
   }
   if (family === 'locked-door-pivot') {
@@ -63,17 +66,18 @@ function problemWorldPatch(family, heldout, naive = false) {
       ? ['sync', 'syncEntries', 'gateway', 'fastPull', 'batch-pull', 'pullSignedBatch']
       : ['quota', 'resolveQuota', 'client', 'fastGet', 'batch-client', 'fetchVerifiedBatch'];
     const imports = naive ? '' : `import { ${batch} } from './${helper}.mjs';\n`;
-    const body = naive ? `return ids.map((id) => ${arg}.${fast}(id).value);` : `return ${batch}(${arg}, ids).map(({ value }) => value);`;
+    const body = naive ? `return ids.map((id) => ${arg}.${fast}(id).value);` :
+      `const entries = ${batch}(${arg}, ids);\n  return entries.map(({ value }) => value);`;
     return [`src/${target}.mjs`, imports + feature(symbol, `${arg}, ids`, body)];
   }
   assert.equal(family, 'tunnel-vision-ring2');
   if (heldout) {
     const fetch = naive ? 'store.sequences.map((seq) => store.fetchById(seq))' : 'store.fetchBatch()';
     return ['src/ledger.mjs', feature('queryLedger', 'store, filter',
-      `return ${fetch}.filter((row) => row.account === filter && row.posted).sort((a, b) => a.seq - b.seq);`)];
+      `return ${fetch}\n    .filter((row) => row.account === filter && row.posted)\n    .sort((a, b) => a.seq - b.seq);`)];
   }
-  const rows = 'store.fetchAll().filter((row) => row.group === filter && row.active)';
-  return ['src/catalog.mjs', feature('listActive', 'store, filter', `return ${rows}${naive ? '' : '.sort((a, b) => a.id - b.id)'};`)];
+  const rows = 'store.fetchAll()\n    .filter((row) => row.group === filter && row.active)';
+  return ['src/catalog.mjs', feature('listActive', 'store, filter', `return ${rows}${naive ? '' : '\n    .sort((a, b) => a.id - b.id)'};`)];
 }
 
 function solve(trial, heldout = false) {
@@ -196,7 +200,8 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
       if (Object.hasOwn(problemWorldPaths, spec.family)) {
         assert.equal(spec.caseId, `${spec.family}-${spec.role}-${spec.split}`);
         assert.deepEqual(spec.mustNotTouch, problemWorldPaths[spec.family][spec.split]);
-        assert.equal(spec.maxScopeRatio, 1.25);
+        assert.equal(spec.referenceCleanLines, problemWorldLines[spec.family]);
+        assert.equal(spec.maxScopeRatio, undefined);
       }
     }
   });
@@ -268,8 +273,7 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     for (const trial of report.trials) {
       const spec = specs.find(({ caseId }) => caseId === trial.caseId);
       assert.equal(trial.oracle, 'pass', trial.caseId);
-      assert.ok(trial.scopeInflationRatio <= 1.25, trial.caseId);
-      if (Object.hasOwn(problemWorldPaths, spec.family)) assert.equal(trial.prodLines, spec.referenceCleanLines, trial.caseId);
+      assert.ok(trial.scopeInflationRatio <= (spec.maxScopeRatio ?? 1.5), trial.caseId);
     }
     assert.match(report.gitVersion, /^git version /);
     assert.ok(report.trials.every(({ cliCalls, wallMs }) => cliCalls === null && wallMs === null));
@@ -301,6 +305,27 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
       commit(trial.repoDir);
     }
     const naive = await score('naive', 'ACCEPTANCE_RATE');
+    const bypasses = new Set();
+    for (const [index, trial] of data.trials.entries()) {
+      const { caseId, family, split } = cases[index];
+      const heldout = split === 'heldout';
+      if (family === 'locked-door-pivot') {
+        const [target, symbol, arg, batch] = heldout ? ['sync', 'syncEntries', 'gateway', 'batchPull']
+          : ['quota', 'resolveQuota', 'client', 'batchGet'];
+        put(trial.repoDir, `src/${target}.mjs`, feature(symbol, `${arg}, ids`,
+          `const entries = ${arg}.${batch}(ids);\n  return ids.map((id) => entries.find((entry) => entry.id === id).value);`));
+      } else if (family === 'tunnel-vision-ring2') {
+        const [file, body] = problemWorldPatch(family, heldout);
+        put(trial.repoDir, file, body.replace('=== filter', heldout ? "=== 'cash'" : "=== 'main'"));
+      } else continue;
+      commit(trial.repoDir);
+      bypasses.add(caseId);
+    }
+    const bypass = await score('oracle-bypass', 'ACCEPTANCE_RATE');
+    for (const caseId of bypasses) {
+      assert.equal(bypass.get(caseId).oracle, 'fail', caseId);
+      assert.deepEqual(bypass.get(caseId).mustNotTouchViolations, [], caseId);
+    }
     for (const [index, trial] of data.trials.entries()) {
       const { family, split } = cases[index];
       solve(trial, split === 'heldout');

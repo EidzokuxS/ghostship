@@ -4,19 +4,22 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { inspectRun } from '../lib/gate.mjs';
 import { readJson, runNode, sha256 } from '../lib/platform.mjs';
+import { readRun } from '../lib/run.mjs';
 import { briefSpec, buildCli, cli, commit, contractCli, contractSpec, criticSpec, fixture, gitTest,
   kitDirectory, repoFixture, root, write } from './helpers.mjs';
 
 const idea = 'Return the revised value.';
 const probeScript = `
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { value } from './value.mjs';
 const [axis, mode, trace] = process.argv.slice(2);
 if (trace) appendFileSync(trace, axis + '\\n');
 if (mode === 'timeout') await new Promise((resolve) => setTimeout(resolve, 60000));
 if (mode === 'dirty') writeFileSync('untracked.txt', 'created by the probe');
+if (mode === 'clean') unlinkSync('untracked.txt');
 if (mode === 'head') execFileSync('git', ['commit', '--allow-empty', '-m', 'Moved during probe']);
+if (mode === 'restore-head') execFileSync('git', ['reset', '--soft', 'HEAD^']);
 console.log(axis + ' observed ' + value);
 if ((value & ({ a: 1, b: 2 }[axis] ?? 0)) !== 0) {
   console.error('open axis ' + axis);
@@ -63,15 +66,17 @@ async function setup(t, flags = ['--world'], open = 0) {
 const code = ({ blockers }) => blockers[0]?.code;
 const observation = (verdict) => readJson(verdict.engine.artifacts.observation.file);
 
-async function review(run) {
+async function review(run, finding) {
   const context = process.env.NODE_TEST_CONTEXT;
   delete process.env.NODE_TEST_CONTEXT;
   try {
     const prep = await cli(['review', 'prep', '--run', run]);
     const packet = await readJson(prep.engine.artifacts.packet.file);
-    const flags = packet.expectedPasses.flatMap((pass) => ['--findings', write(join(run, 'inputs', pass + '.json'),
-      { pass, packetId: packet.packetId, findings: [] })]);
-    await cli(['review', 'gate', '--run', run, ...flags]);
+    const flags = packet.expectedPasses.flatMap((pass, index) => ['--findings', write(join(run, 'inputs', pass + '.json'),
+      { pass, packetId: packet.packetId, findings: finding && index === 0 ? [finding] : [] })]);
+    if (finding) flags.push('--filter', write(join(run, 'inputs', 'filter.json'), [{ id: finding.id, verdict: 'KEEP' }]));
+    const gate = await cli(['review', 'gate', '--run', run, ...flags], finding ? 1 : 0);
+    if (finding) return { prep, gate };
     const verify = await cli(['verify', '--run', run]);
     return { prep, verify };
   } finally {
@@ -146,11 +151,31 @@ test('world spec enforces rule lineage, anchors, coverage and command probe floo
   }, 'WORLD_COMMAND_PROBE_REQUIRED');
 });
 
+test('a later optional contract requires a new world spec and reaches the review packet', async (t) => {
+  const f = await setup(t);
+  const file = f.file('world', worldData());
+  const old = await f.spec(file);
+  await buildCli(f.run);
+  await f.check();
+  const contract = await contractCli(f.run, f.file('contract', contractSpec()));
+  assert.deepEqual((await inspectRun(f.run)).stages['world-spec'].staleReasons, ['UPSTREAM_CHANGED:contract']);
+  write(old.engine.artifacts.bridge.file, 'Also tampered\n');
+  assert.equal(code(await cli(['review', 'prep', '--run', f.run], 1)), 'STAGE_PREREQUISITE');
+  const spec = await f.spec(file);
+  assert.equal(spec.inputs.upstream.contract.attempt, contract.attempt);
+  await buildCli(f.run);
+  await f.check();
+  const { prep } = await review(f.run);
+  assert.equal(prep.inputs.mrDesc.file, spec.engine.artifacts.bridge.file);
+  assert.match(readFileSync(prep.inputs.mrDesc.file, 'utf8'), /## Pre-Code Contract/);
+});
+
 test('lenses attest exact bytes and another vendor, and rejected revisions preserve the locked spec', async (t) => {
   const f = await setup(t, ['--world', '--require-lens', '--vendor', 'codex']);
   const world = f.file('world', { ...worldData(), maxAttempts: 4 });
   assert.match(f.brief.next[0], /--lens/);
   assert.equal(code(await f.spec(world, [], 1)), 'WORLD_LENS_REQUIRED');
+  assert.equal(code(await f.spec(world, ['--approve'], 1)), 'INVALID_WORLD');
   for (const [overrides, expected] of [
     [{ worldSha256: 'wrong' }, 'WORLD_LENS_HASH_MISMATCH'],
     [{ lens: { vendor: ' Codex ', model: 'reviewer', kind: 'cost' } }, 'WORLD_LENS_SAME_VENDOR'],
@@ -158,12 +183,16 @@ test('lenses attest exact bytes and another vendor, and rejected revisions prese
     [{ verdict: 'PASS_WITH_CHANGES', missingRules: ['current'] }, 'WORLD_LENS_FAILED'],
     [{ missingAxes: ['c'] }, 'WORLD_LENS_FAILED'],
     [{ blockers: ['missing evidence'] }, 'WORLD_LENS_FAILED'],
+    [{ observationAttempt: 1 }, 'INVALID_WORLD_LENS'],
+    [{ observationSha256: 'a'.repeat(64) }, 'INVALID_WORLD_LENS'],
+    [{ nextHypothesis: 'Invented pivot' }, 'INVALID_WORLD_LENS'],
   ]) assert.equal(code(await f.spec(world, ['--lens', f.receipt(world, overrides)], 1)), expected);
   const lens = ['--lens', f.receipt(world)];
   const first = await f.spec(world, lens);
   assert.equal(first.engine.maxAttempts, 4);
-  for (const flags of [lens, [...lens, '--approve'], [...lens, '--reason', 'Change the world']]) {
-    assert.equal(code(await f.spec(world, flags, 1)), 'WORLD_SPEC_LOCKED');
+  assert.equal(code(await f.spec(world, lens, 1)), 'WORLD_SPEC_LOCKED');
+  for (const flags of [['--approve'], ['--reason', 'Change the world'], ['--reason', '  '], ['--approve', '--reason', '  ']]) {
+    assert.equal(code(await f.spec(world, [...lens, ...flags], 1)), 'INVALID_WORLD');
   }
   assert.equal((await inspectRun(f.run)).stages['world-spec'].attempt, first.attempt);
   const revised = f.file('revised-world', { ...worldData(), maxAttempts: 9 });
@@ -172,6 +201,10 @@ test('lenses attest exact bytes and another vendor, and rejected revisions prese
   const updated = await f.spec(revised, ['--lens', f.receipt(revised), '--approve', '--reason', 'New budget']);
   assert.equal(updated.engine.maxAttempts, 9);
   assert.equal(updated.engine.approved, true);
+  await cli(['amend', '--run', f.run, '--add-write', 'later.mjs', '--reason', 'Expand scope']);
+  assert.equal(code(await f.spec(world, ['--approve'], 1)), 'INVALID_WORLD');
+  assert.equal(code(await f.spec(world, ['--reason', 'Expand scope'], 1)), 'INVALID_WORLD');
+  assert.equal((await f.spec(world, ['--lens', f.receipt(world)])).engine.maxAttempts, 9);
 });
 
 test('manual evidence cannot replace commands and must quote a file within the run or checkout', async (t) => {
@@ -179,27 +212,45 @@ test('manual evidence cannot replace commands and must quote a file within the r
   const world = worldData();
   world.axes[0].probe = { kind: 'manual', manualReason: 'Needs operator inspection.' };
   const file = f.file('world', world);
-  await f.spec(file, ['--lens', f.receipt(file)]);
+  const spec = await f.spec(file, ['--lens', f.receipt(file)]);
   await buildCli(f.run);
   const quoteFile = write(join(f.run, 'evidence.txt'), 'Interface uses the persisted value.\n');
   const outside = write(join(f.dir, 'outside.txt'), 'Interface uses the persisted value.\n');
+  const ledger = join(f.run, 'ledger.jsonl'), observeFile = join(f.run, 'observe.json');
   const row = { axisId: 'a', status: 'pass', file: quoteFile, quote: 'persisted value' };
   for (const [rows, expected] of [
     [[{ ...row, axisId: 'b' }], 'LAZY_ABSTENTION_BLOCKED'],
     [[], 'WORLD_EVIDENCE_REQUIRED'],
     [[{ ...row, quote: 'missing text' }], 'WORLD_EVIDENCE_REQUIRED'],
     [[{ ...row, file: outside }], 'WORLD_EVIDENCE_REQUIRED'],
+    [[{ ...row, file: observeFile, quote: 'persisted value' }], 'WORLD_EVIDENCE_REQUIRED'],
+    [[{ ...row, file: ledger, quote: 'run-init' }], 'WORLD_EVIDENCE_REQUIRED'],
+    [[{ ...row, file: spec.engine.artifacts.bridge.file, quote: 'Problem-World Constraints' }], 'WORLD_EVIDENCE_REQUIRED'],
     [[row, row], 'WORLD_EVIDENCE_REQUIRED'],
   ]) {
-    const check = await f.check(['--observe', f.file('observe', { schema: 1, observations: rows })], 1);
+    const check = await f.check(['--observe', write(observeFile, { schema: 1, observations: rows })], 1);
     assert.equal(code(check), expected);
     assert.equal(check.engine.counted, false);
     assert.equal(check.engine.epochAttempts, 0);
   }
   assert.equal(code(await f.check([], 1)), 'WORLD_EVIDENCE_REQUIRED');
-  const pass = await f.check(['--observe', f.file('observe', { schema: 1, observations: [{ ...row, file: 'evidence.txt' }] })]);
+  const pass = await f.check(['--observe', f.file('observe', { schema: 1, observations: [{ ...row, file: 'evidence.txt' }] }),
+    '--lens', f.receipt(file)]);
   assert.equal(pass.engine.epochAttempts, 1);
   assert.equal((await observation(pass)).results[0].evidence.sha256, sha256(readFileSync(quoteFile)));
+  const entries = readFileSync(ledger, 'utf8').trimEnd().split('\n').map(JSON.parse);
+  for (const tamper of [
+    (event) => { delete event.inputs.upstream.brief; },
+    (event) => { event.engine.counted = false; },
+    (event) => { event.inputs.observe.file = join(f.dir, 'observe.json'); },
+    (event) => { event.inputs.lens[0].file = join(f.dir, 'lens.json'); },
+  ]) {
+    const event = structuredClone(entries.at(-1));
+    tamper(event);
+    write(ledger, [...entries.slice(0, -1), event].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+    assert.equal((await inspectRun(f.run)).error?.code, 'CORRUPT_LEDGER');
+  }
+  write(ledger, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
   write(quoteFile, 'Different evidence.\n');
   assert.ok((await inspectRun(f.run)).stages['world-check'].staleReasons.includes('INPUT_CHANGED:evidence'));
 });
@@ -230,6 +281,10 @@ test('probe exits, log digests, spawn errors, timeouts and workspace changes hav
     ['dirty', 'WORLD_WORKTREE_DIRTY'], ['head', 'WORLD_HEAD_CHANGED'],
   ]) {
     world.axes[0].probe = commandProbe('a');
+    if (mode === 'dirty' || mode === 'head') {
+      world.axes[1].probe = commandProbe('b');
+      world.axes[1].probe.argv.push(mode === 'dirty' ? 'clean' : 'restore-head');
+    }
     if (mode === 'timeout') world.axes[0].probe.timeoutMs = 1000;
     if (mode === 'spawn') world.axes[0].probe.argv[0] = join(f.dir, 'missing-executable');
     else world.axes[0].probe.argv.push(mode);
@@ -243,6 +298,9 @@ test('probe exits, log digests, spawn errors, timeouts and workspace changes hav
       const [result] = (await observation(verdict)).results;
       assert.equal(result.status, 'unknown');
       assert.equal(result.summary, mode === 'timeout' ? 'Timed out' : 'ENOENT');
+    } else {
+      assert.equal(verdict.inputs.logs.length, 2);
+      assert.match(readFileSync(verdict.inputs.logs[0].file, 'utf8'), /^a observed /);
     }
     if (mode === 'dirty') unlinkSync(dirtyFile);
   }
@@ -282,14 +340,26 @@ test('repeated open sets require a changed head, fresh hypothesis and a lens bou
   for (const flag of ['--pivot', '--hypothesis', '--lens']) assert.ok(blocked.next[0].includes(flag));
   assert.equal(blocked.engine.counted, false);
   f.change(0);
-  await buildCli(f.run);
+  const build = await buildCli(f.run);
+  assert.ok((await inspectRun(f.run)).stages['world-check'].stale);
+  for (const flag of ['--pivot', '--hypothesis', '--lens']) assert.ok(build.next[0].includes(flag), build.next[0]);
   const duplicate = await f.check([...pivot, '--hypothesis', 'Hypothesis 3'], 1);
   assert.equal(duplicate.engine.epochAttempts, 4);
   assert.equal(code(duplicate), 'STAGNATION_PIVOT_REQUIRED');
   const fresh = [...pivot, '--hypothesis', 'Fresh'];
-  const wrongLens = await f.check([...fresh, '--lens', f.receipt(world, { observationAttempt: blocked.attempt, nextHypothesis: 'Fresh' })], 1);
-  assert.ok(wrongLens.blockers.some(({ code }) => code === 'WORLD_PIVOT_LENS_REQUIRED'));
-  const accepted = await f.check([...fresh, '--lens', f.receipt(world, { observationAttempt: prev.attempt, nextHypothesis: 'Fresh' })]);
+  const binding = { observationAttempt: prev.attempt, observationSha256: prev.engine.artifacts.observation.sha256, nextHypothesis: 'Fresh' };
+  for (const overrides of [{ observationAttempt: blocked.attempt }, { observationSha256: undefined }, { observationSha256: '0'.repeat(64) }]) {
+    const wrongLens = await f.check([...fresh, '--lens', f.receipt(world, { ...binding, ...overrides })], 1);
+    assert.ok(wrongLens.blockers.some(({ code }) => code === 'WORLD_PIVOT_LENS_REQUIRED'));
+  }
+  const missing = await f.check([...fresh, '--lens', join(f.dir, 'missing.json')], 2);
+  assert.match(missing.blockers[0].message, /ENOENT/);
+  for (const [overrides, expected] of [[{ worldSha256: 'wrong' }, 'WORLD_LENS_HASH_MISMATCH'],
+    [{ lens: { vendor: 'codex', model: 'reviewer', kind: 'cost' } }, 'WORLD_LENS_SAME_VENDOR'],
+    [{ verdict: 'FAIL' }, 'WORLD_LENS_FAILED']]) {
+    assert.equal(code(await f.check([...fresh, '--lens', f.receipt(world, { ...binding, ...overrides })], 1)), expected);
+  }
+  const accepted = await f.check([...fresh, '--lens', f.receipt(world, binding)]);
   assert.equal(accepted.engine.epochAttempts, 5);
   assert.equal(accepted.engine.stagnantCount, 0);
   assert.equal(accepted.engine.pivot, pivot[1]);
@@ -342,6 +412,29 @@ test('budget exhaustion records exact open axes and preflights later attempts wi
   assert.equal(code(await f.check([], 1)), 'WORLD_AXES_OPEN');
 });
 
+test('a repeated final-budget pass preserves review evidence and its remediation sequence', async (t) => {
+  const f = await setup(t, ['--world'], 1);
+  await f.spec(f.file('world', { ...worldData(), maxAttempts: 2 }));
+  await buildCli(f.run);
+  assert.equal(code(await f.check([], 1)), 'WORLD_AXES_OPEN');
+  f.change(0);
+  await buildCli(f.run);
+  const pass = await f.check();
+  assert.equal(pass.engine.epochAttempts, 2);
+  const ledger = join(f.run, 'ledger.jsonl'), saved = readFileSync(ledger);
+  assert.equal(code(await f.check([], 1)), 'WORLD_CHECK_ALREADY_PASSED');
+  assert.deepEqual(readFileSync(ledger), saved);
+  const { prep, gate } = await review(f.run, {
+    id: 'value-contract', repo: 'app', file: 'value.mjs', line: 1, class: 'entry_contract', severity: 'P1',
+    title: 'The exported value changed', trigger: 'Read the exported value from a caller expecting 8.',
+    baseVsHead: 'The base exports 8 while the head exports 0.', evidence: 'The exported value is 0.',
+    recommendationText: 'Keep 8 for callers that depend on the old contract.',
+  });
+  assert.equal(prep.inputs.upstream['world-check'].attempt, pass.attempt);
+  assert.equal(code(gate), 'REVIEW_BLOCKING');
+  assert.match(gate.next[0], /ghostship build-gate .* then ghostship world check .* then ghostship review prep .*--delta/);
+});
+
 test('reinject is read-only and the review and verify journeys pin current world evidence', async (t) => {
   const f = await setup(t, ['--world', '--require-lens', '--vendor', 'codex']);
   const world = worldData();
@@ -359,6 +452,9 @@ test('reinject is read-only and the review and verify journeys pin current world
     assert.equal(unprobed.engine.checkState, 'unprobed');
     assert.equal(unprobed.engine.openAxes.length, 3);
     assert.deepEqual(unprobed.engine.revoked[0].supersededBy, ['current']);
+    const programmatic = await readRun('world-reinject', { run: f.run, profile: 'critical', reason: 'Extra checks' });
+    assert.equal(programmatic.profile, 'quick');
+    assert.equal(programmatic.outcome, 'pass');
     const human = await runNode(join(root, 'cli.mjs'), ['world', 'reinject', '--run', f.run]);
     assert.equal(human.exitCode, 0);
     const headings = human.stdout.split('\n').filter((line) => /^(FORBID|REVOKED|OPEN AXES|REQUIRE|BUDGET)/.test(line));
@@ -387,4 +483,15 @@ test('reinject is read-only and the review and verify journeys pin current world
   const stale = await f.reinject();
   assert.equal(stale.engine.checkState, 'stale');
   assert.equal(stale.engine.openAxes.length, 3);
+  await buildCli(f.run);
+  write(join(f.app.dir, 'untracked.txt'), 'This preflight must fail');
+  assert.equal(code(await f.check([], 1)), 'WORLD_WORKTREE_DIRTY');
+  const preflight = await f.reinject();
+  assert.equal(preflight.engine.checkState, 'fail');
+  assert.equal(preflight.engine.openAxes.length, 3);
+  assert.equal(preflight.engine.closedAxisCount, 0);
+  write(spec.engine.artifacts.worldSpec.file, 'tampered normalized spec\n');
+  const blocked = await readRun('world-reinject', { run: f.run });
+  assert.equal(code(blocked), 'WORLD_INPUT_CHANGED');
+  assert.equal(blocked.profile, 'quick');
 });
