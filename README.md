@@ -95,7 +95,7 @@ Kit resolution is `--kit`, then `GHOSTSHIP_REVIEW_KIT`, then `engine.reviewKit`.
 
 ## Benchmark
 
-`ghostship bench` runs a public synthetic benchmark with 16 cases across port scope, UI reuse, billing contracts, and parallel merges. It uses Node and Git, including `git merge-tree --write-tree --merge-base` for parallel cases.
+`ghostship bench` runs a public synthetic benchmark with 32 cases in eight families covering port scope, UI reuse, billing contracts, parallel merges, silent prohibitions, revoked rules, blocked access paths, and downstream constraints. It uses Node and Git, including `git merge-tree --write-tree --merge-base` for parallel cases.
 
 Run these commands from a directory outside Git worktrees and use fresh output directories.
 

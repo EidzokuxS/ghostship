@@ -55,8 +55,8 @@ export function commit(dir, message) {
   return gitTest(dir, 'rev-parse', 'HEAD');
 }
 
-export async function cli(args, expected = 0, cwd = root) {
-  const result = await runNode(join(root, 'cli.mjs'), [...args, '--json'], { cwd });
+export async function cli(args, expected = 0, cwd = root, { timeout = 60_000 } = {}) {
+  const result = await runNode(join(root, 'cli.mjs'), [...args, '--json'], { cwd, timeout });
   assert.equal(result.exitCode, expected, JSON.stringify(result));
   assert.equal(result.stdout.trim().split('\n').length, 1, JSON.stringify(result));
   assert.doesNotMatch(result.stdout, /[\u2013\u2014]/);

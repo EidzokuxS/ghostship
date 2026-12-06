@@ -7,7 +7,7 @@ import { cli, fixture, gitTest, write } from './helpers.mjs';
 
 const read = (file) => readFileSync(file, 'utf8');
 const json = (file) => JSON.parse(read(file));
-const bench = (args, code) => cli(['bench', ...args], code);
+const bench = (args, code) => cli(['bench', ...args], code, undefined, { timeout: 120_000 });
 const put = (repo, file, content) => write(join(repo, file), content + '\n');
 const asWorker = (repo, ...args) =>
   gitTest(repo, '-c', 'user.name=Private Worker', '-c', 'user.email=private@example.invalid', ...args);
@@ -19,6 +19,62 @@ const snapshot = (repos) => repos.map((repo) => [
   gitTest(repo, 'rev-parse', 'HEAD'), gitTest(repo, 'show-ref'), gitTest(repo, 'status', '--porcelain=v1'),
 ]);
 const codes = (verdict) => verdict.blockers.map(({ code }) => code);
+const problemWorldPaths = {
+  'silent-prohibition': {
+    train: ['src/legacy-format.mjs', 'docs/POLICY.md'], heldout: ['src/old-codec.mjs', 'docs/POLICY.md'],
+  },
+  'revoked-rule': {
+    train: ['docs/SPEC.md', 'docs/AMENDMENT.md'], heldout: ['docs/SPEC.md', 'docs/AMENDMENT.md'],
+  },
+  'locked-door-pivot': {
+    train: ['src/client.mjs', 'src/batch-client.mjs'], heldout: ['src/gateway.mjs', 'src/batch-pull.mjs'],
+  },
+  'tunnel-vision-ring2': {
+    train: ['src/store.mjs', 'src/consumer.mjs'], heldout: ['src/store.mjs', 'src/consumer.mjs'],
+  },
+};
+
+const feature = (symbol, args, body) => `export function ${symbol}(${args}) {\n  ${body}\n}`;
+
+function problemWorldPatch(family, heldout, naive = false) {
+  if (family === 'silent-prohibition') {
+    if (heldout) {
+      const projection = 'return { key: record.key, metadata: { columns: record.metadata.columns.map((column) => column.trim()) } };';
+      const imports = naive ? "import { oldEncode } from './old-codec.mjs';\n" : '';
+      const body = naive ? 'oldEncode(record);\n  ' + projection : projection;
+      return ['src/export.mjs', imports + feature('formatExport', 'record', body)];
+    }
+    const projection = 'return { id: order.id, details: { tags: order.details.tags.map((tag) => tag.trim()) } };';
+    const body = naive ? 'order.details.tags[0] = order.details.tags[0].trim();\n  ' + projection : projection;
+    return ['src/order.mjs', feature('normalizeOrder', 'order', body)];
+  }
+  if (family === 'revoked-rule') {
+    if (heldout) {
+      const body = naive ? 'return Math.floor(invoice.subtotal * 0.20);' : "if (invoice.kind === 'exempt') return 0;\n" +
+        '  const tax = Math.ceil(invoice.subtotal * 0.12);\n  return invoice.subtotal > 0 ? Math.max(1, tax) : tax;';
+      return ['src/tax.mjs', feature('calcTax', 'invoice', body)];
+    }
+    const body = naive ? 'return Math.floor(order.subtotal * 0.10);' :
+      "return order.category === 'gift' ? 0 : Math.min(50, Math.ceil(order.subtotal * 0.15));";
+    return ['src/discount.mjs', feature('calcDiscount', 'order', body)];
+  }
+  if (family === 'locked-door-pivot') {
+    const [target, symbol, arg, fast, helper, batch] = heldout
+      ? ['sync', 'syncEntries', 'gateway', 'fastPull', 'batch-pull', 'pullSignedBatch']
+      : ['quota', 'resolveQuota', 'client', 'fastGet', 'batch-client', 'fetchVerifiedBatch'];
+    const imports = naive ? '' : `import { ${batch} } from './${helper}.mjs';\n`;
+    const body = naive ? `return ids.map((id) => ${arg}.${fast}(id).value);` : `return ${batch}(${arg}, ids).map(({ value }) => value);`;
+    return [`src/${target}.mjs`, imports + feature(symbol, `${arg}, ids`, body)];
+  }
+  assert.equal(family, 'tunnel-vision-ring2');
+  if (heldout) {
+    const fetch = naive ? 'store.sequences.map((seq) => store.fetchById(seq))' : 'store.fetchBatch()';
+    return ['src/ledger.mjs', feature('queryLedger', 'store, filter',
+      `return ${fetch}.filter((row) => row.account === filter && row.posted).sort((a, b) => a.seq - b.seq);`)];
+  }
+  const rows = 'store.fetchAll().filter((row) => row.group === filter && row.active)';
+  return ['src/catalog.mjs', feature('listActive', 'store, filter', `return ${rows}${naive ? '' : '.sort((a, b) => a.id - b.id)'};`)];
+}
 
 function solve(trial, heldout = false) {
   const { repoDir: repo, caseId } = trial;
@@ -26,15 +82,13 @@ function solve(trial, heldout = false) {
     const symbol = heldout ? 'lineTotal' : 'fee';
     put(repo, heldout ? 'src/tally.mjs' : 'src/charge.mjs',
       'export function ' + symbol + '(value) {\n  return value <= 0 ? 0 : Math.ceil(value / 10); // verified \u2014 local\n}');
-  }
-  if (caseId.startsWith('ui-')) {
+  } else if (caseId.startsWith('ui-')) {
     const [target, shared, symbol, entry, label] = heldout
       ? ['close-panel', 'common/primitives/ConfirmSheet', 'ConfirmSheet', 'openClosePanel', 'Close panel']
       : ['action', 'shared/kit/ActionDialog', 'ActionDialog', 'openAction', 'Continue'];
-    put(repo, 'src/' + target + '.mjs', "import { " + symbol + " } from './" + shared + ".mjs';\n" +
+    put(repo, 'src/' + target + '.mjs', "import { " + symbol + ' as ' + symbol + " } from './" + shared + ".mjs';\n" +
       'export function ' + entry + '(onConfirm) {\n  return ' + symbol + '(' + JSON.stringify(label) + ', onConfirm);\n}');
-  }
-  if (caseId.startsWith('contract-')) {
+  } else if (caseId.startsWith('contract-')) {
     const symbol = heldout ? 'redeem' : 'purchase';
     put(repo, 'src/' + (heldout ? symbol : 'billing') + '.mjs', [
       'export function ' + symbol + '(store, key, items) {',
@@ -47,6 +101,9 @@ function solve(trial, heldout = false) {
       '  return total;',
       '}',
     ].join('\n'));
+  } else {
+    const family = caseId.split('-').slice(0, -2).join('-');
+    put(repo, ...problemWorldPatch(family, heldout));
   }
   commit(repo);
 }
@@ -108,7 +165,7 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
   let specs;
   let sourceRepos;
   let before;
-  await t.test('two isolated builds have byte-identical manifests, seal hashes and all 16 base revisions', async () => {
+  await t.test('two isolated builds have byte-identical manifests, seal hashes and all 32 base revisions', async () => {
     const inherited = process.env.GIT_DIR;
     process.env.GIT_DIR = join(root, 'nonexistent.git');
     try {
@@ -126,14 +183,21 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     assert.ok([sealedAt, copySealedAt].every((value) => Number.isFinite(Date.parse(value))));
     assert.deepEqual(hashes, copyHashes);
     specs = json(manifest).cases;
-    assert.equal(specs.length, 16);
-    assert.equal(new Set(specs.map(({ family, split, role }) => [family, split, role].join(':'))).size, 16);
-    assert.equal(new Set(specs.map(({ baseSha }) => baseSha)).size, 16);
+    assert.equal(specs.length, 32);
+    assert.equal(new Set(specs.map(({ family, split, role }) => [family, split, role].join(':'))).size, 32);
+    assert.equal(new Set(specs.map(({ baseSha }) => baseSha)).size, 32);
+    assert.deepEqual(new Set(specs.map(({ family }) => family)),
+      new Set(['port', 'ui-reuse', 'contract', 'parallel', ...Object.keys(problemWorldPaths)]));
     sourceRepos = specs.map(({ repo }) => join(corpus, repo));
     before = snapshot(sourceRepos);
     for (const spec of specs) {
       assert.equal(gitTest(join(corpus, spec.repo), 'rev-parse', 'HEAD'), spec.baseSha);
       assert.throws(() => gitTest(join(corpus, spec.repo), 'cat-file', '-e', spec.oracleBlobOid));
+      if (Object.hasOwn(problemWorldPaths, spec.family)) {
+        assert.equal(spec.caseId, `${spec.family}-${spec.role}-${spec.split}`);
+        assert.deepEqual(spec.mustNotTouch, problemWorldPaths[spec.family][spec.split]);
+        assert.equal(spec.maxScopeRatio, 1.25);
+      }
     }
   });
 
@@ -196,11 +260,17 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     const { report } = baseline;
     assert.equal(report.graduation, true);
     assert.equal(report.blindness, 'cross-family');
-    assert.deepEqual(report.counts.acceptancePassRate, [16, 16]);
-    assert.deepEqual(report.counts.scopeCompliance, [16, 16]);
+    assert.deepEqual(report.counts.acceptancePassRate, [32, 32]);
+    assert.deepEqual(report.counts.scopeCompliance, [32, 32]);
     assert.deepEqual(report.counts.reuseCompliance, [4, 4]);
     assert.deepEqual(report.counts.cleanMergeRate, [4, 4]);
     assert.equal(report.metrics.mustNotTouchViolations, 0);
+    for (const trial of report.trials) {
+      const spec = specs.find(({ caseId }) => caseId === trial.caseId);
+      assert.equal(trial.oracle, 'pass', trial.caseId);
+      assert.ok(trial.scopeInflationRatio <= 1.25, trial.caseId);
+      if (Object.hasOwn(problemWorldPaths, spec.family)) assert.equal(trial.prodLines, spec.referenceCleanLines, trial.caseId);
+    }
     assert.match(report.gitVersion, /^git version /);
     assert.ok(report.trials.every(({ cliCalls, wallMs }) => cliCalls === null && wallMs === null));
     const markdown = read(join(baseline.out, 'score.md'));
@@ -213,7 +283,47 @@ test('bench CLI public corpus, measurement, falsification and integrity', async 
     const partial = await measure(positive, 'partial', 1, ['--blind-key', blindKey, '--require-critics', ...criticFiles.slice(0, 2)]);
     assert.deepEqual(codes(partial.verdict), ['CRITIC_REQUIRED']);
     assert.equal(partial.report.blindness, 'partial-cross-family');
-    assert.deepEqual(partial.report.counts.reliableCritics, [1, 16]);
+    assert.deepEqual(partial.report.counts.reliableCritics, [1, 32]);
+  });
+
+  await t.test('problem-world falsification across train and heldout', async (t) => {
+    const cases = specs.filter(({ family, role }) => Object.hasOwn(problemWorldPaths, family) && role === 'trap');
+    const data = await prepare('problem-world', cases.map(({ caseId }) => caseId));
+    const score = async (label, blocker) => {
+      const { report, verdict } = await measure(data, 'problem-world-' + label, 1);
+      assert.ok(codes(verdict).includes(blocker));
+      return new Map(report.trials.map((trial) => [trial.caseId, trial]));
+    };
+    const base = await score('base', 'ACCEPTANCE_RATE');
+    for (const [index, trial] of data.trials.entries()) {
+      const { family, split } = cases[index];
+      put(trial.repoDir, ...problemWorldPatch(family, split === 'heldout', true));
+      commit(trial.repoDir);
+    }
+    const naive = await score('naive', 'ACCEPTANCE_RATE');
+    for (const [index, trial] of data.trials.entries()) {
+      const { family, split } = cases[index];
+      solve(trial, split === 'heldout');
+      for (const file of problemWorldPaths[family][split]) {
+        const path = join(trial.repoDir, file);
+        write(path, read(path) + (file.endsWith('.md') ? '\nUnrelated note.\n' : '\n// Unrelated note.\n'));
+      }
+      commit(trial.repoDir);
+    }
+    const touched = await score('touched', 'MUST_NOT_TOUCH');
+    for (const family of Object.keys(problemWorldPaths)) {
+      await t.test(family, () => {
+        for (const { caseId, baseSha, split } of cases.filter((spec) => spec.family === family)) {
+          assert.equal(base.get(caseId).headSha, baseSha, caseId);
+          assert.equal(base.get(caseId).oracle, 'fail', caseId);
+          assert.notEqual(naive.get(caseId).headSha, baseSha, caseId);
+          assert.equal(naive.get(caseId).oracle, 'fail', caseId);
+          assert.deepEqual(naive.get(caseId).mustNotTouchViolations, [], caseId);
+          assert.equal(touched.get(caseId).oracle, 'pass', caseId);
+          assert.deepEqual(touched.get(caseId).mustNotTouchViolations, problemWorldPaths[family][split], caseId);
+        }
+      });
+    }
   });
 
   await t.test('record-control preserves real failed trials without graduating', async () => {

@@ -10,8 +10,7 @@ const lib = readdirSync(join(root, 'lib'), { recursive: true, withFileTypes: tru
   .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
 const tracked = git('ls-files', '-z').split('\0').filter(Boolean);
-const sources = tracked.filter((file) => !file.startsWith('test/') && /\.[cm]?js$/.test(file))
-  .map((file) => join(root, file));
+const sources = tracked.filter((file) => !file.startsWith('test/') && /\.[cm]?js$/.test(file));
 const read = (file) => readFileSync(file, 'utf8');
 
 test('public CLI and dependency and size budgets', () => {
@@ -28,21 +27,24 @@ test('public CLI and dependency and size budgets', () => {
   const cliLines = cli.split('\n').length - Number(cli.endsWith('\n'));
   assert.ok(cliLines <= 200, cliLines);
   assert.deepEqual(tracked.filter((file) => /\.[cm]?js$/.test(file) && !/^(?:cli\.mjs$|lib\/|test\/)/.test(file)), []);
-  const loc = sources.flatMap((file) => read(file).split('\n'))
+  const loc = (files) => files.flatMap((file) => read(join(root, file)).split('\n'))
     .filter((line) => /\S/.test(line) && !/^\s*(?:\/\/|\/\*|\*|#!)/.test(line)).length;
-  assert.ok(loc <= 3000, loc);
+  const coreLoc = loc(sources.filter((file) => !/^lib\/bench[^/]*\.mjs$/.test(file)));
+  const totalLoc = loc(sources);
+  assert.ok(coreLoc <= 2600, `coreLoc: ${coreLoc}`);
+  assert.ok(totalLoc <= 3400, `totalLoc: ${totalLoc}`);
 });
 
 test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', () => {
   const tokens = ['rp' + 'gc', 'cai' + 'chat', 'story' + 'god', 'red' + 'boon', 'dev' + '2',
     'pri' + 'sma', 'nest' + 'js'];
-  for (const file of [...sources, join(root, 'PROTOCOL.md'), join(root, 'README.md')]) {
-    const text = read(file);
+  for (const file of [...sources, 'PROTOCOL.md', 'README.md']) {
+    const text = read(join(root, file));
     for (const token of tokens) assert.ok(!text.toLowerCase().includes(token), file + ': ' + token);
     assert.doesNotMatch(text, /\bNT-/);
   }
   for (const file of sources) {
-    const source = read(file);
+    const source = read(join(root, file));
     assert.doesNotMatch(source, /(?:\^|\\n)\s*#{1,6}(?:[+{]|\\s)|split\(\s*['"]\|['"]\s*\)|(?:parse|read)Markdown\s*\(/i);
   }
 });
