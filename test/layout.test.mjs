@@ -37,7 +37,7 @@ test('public CLI and dependency and size budgets', () => {
 
 test('Layer 1 is repo agnostic and does not parse Markdown headings or tables', () => {
   const tokens = ['rp' + 'gc', 'cai' + 'chat', 'story' + 'god', 'red' + 'boon', 'dev' + '2',
-    'pri' + 'sma', 'nest' + 'js'];
+    'pri' + 'sma', 'nest' + 'js', 'minecraft', 'godot', 'unity', 'unreal', 'react', 'angular', 'threejs', 'three.js'];
   for (const file of [...sources, 'PROTOCOL.md', 'README.md', 'SKILL.md']) {
     const text = read(join(root, file));
     for (const token of tokens) assert.ok(!text.toLowerCase().includes(token), file + ': ' + token);

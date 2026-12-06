@@ -335,14 +335,15 @@ test('repeated open sets require a changed head, fresh hypothesis and a lens bou
     assert.equal(prev.engine.stagnantCount, Math.max(0, index - 1));
   }
   const pivot = ['--pivot', 'Revise the command behavior'];
+  const binding = { observationAttempt: prev.attempt, observationSha256: prev.engine.artifacts.observation.sha256, nextHypothesis: 'Fresh' };
   const blocked = await f.check([...pivot, '--hypothesis', 'Fresh'], 1);
   assert.equal(code(blocked), 'STAGNATION_PIVOT_REQUIRED');
   for (const flag of ['--pivot', '--hypothesis', '--lens']) assert.ok(blocked.next[0].includes(flag));
   assert.equal(blocked.engine.counted, false);
   gitTest(f.app.dir, 'commit', '--allow-empty', '-m', 'Keep the same tree');
   await buildCli(f.run);
-  const empty = await f.check([...pivot, '--hypothesis', 'Fresh', '--lens', f.receipt(world)], 1);
-  assert.equal(code(empty), 'STAGNATION_PIVOT_REQUIRED');
+  const empty = await f.check([...pivot, '--hypothesis', 'Fresh', '--lens', f.receipt(world, binding)], 1);
+  assert.deepEqual(empty.blockers.map(({ code }) => code), ['STAGNATION_PIVOT_REQUIRED']);
   assert.equal(empty.engine.counted, false);
   f.change(0);
   const build = await buildCli(f.run);
@@ -352,7 +353,6 @@ test('repeated open sets require a changed head, fresh hypothesis and a lens bou
   assert.equal(duplicate.engine.epochAttempts, 4);
   assert.equal(code(duplicate), 'STAGNATION_PIVOT_REQUIRED');
   const fresh = [...pivot, '--hypothesis', 'Fresh'];
-  const binding = { observationAttempt: prev.attempt, observationSha256: prev.engine.artifacts.observation.sha256, nextHypothesis: 'Fresh' };
   for (const overrides of [{ observationAttempt: blocked.attempt }, { observationSha256: undefined }, { observationSha256: '0'.repeat(64) }]) {
     const wrongLens = await f.check([...fresh, '--lens', f.receipt(world, { ...binding, ...overrides })], 1);
     assert.ok(wrongLens.blockers.some(({ code }) => code === 'WORLD_PIVOT_LENS_REQUIRED'));

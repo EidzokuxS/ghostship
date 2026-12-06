@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { inspectRun, readLedger } from '../lib/gate.mjs';
-import { readJson, sha256 } from '../lib/platform.mjs';
+import { entryPin, inspectRun, readLedger } from '../lib/gate.mjs';
+import { jsonLine, readJson, sha256 } from '../lib/platform.mjs';
 import { briefSpec, buildCli, cli, commit, fixture, gitTest, kitDirectory, repoFixture, write } from './helpers.mjs';
 
 const idea = 'Keep the original invariant. Adopt the corrected invariant.';
@@ -28,6 +28,13 @@ const commandAxis = ([ring, id], script = 'probe.mjs') => ({
 });
 const data = (overrides = {}) => ({ schema: 1, outcome: 'Close the three axes.', rules: [], axes: rings.map((row) => commandAxis(row)), ...overrides });
 const getCode = ({ blockers }) => blockers[0]?.code;
+const questions = [
+  { id: 'output', question: 'Which output?', options: ['first', 'second'] },
+  { id: 'detail', question: 'Which detail?', options: ['small', 'large'] },
+];
+const revise = ['--approve', '--reason', 'Update the loop spec'];
+const backupLedger = (run) => readFileSync(join(run, 'ledger.jsonl'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+const writeLedger = (run, events) => write(join(run, 'ledger.jsonl'), events.map(jsonLine).join(''));
 async function setup(t, flags = ['--loop', '--no-kit'], { probe = true, zeroDiff = true } = {}) {
   const dir = fixture(t), app = repoFixture(join(dir, 'app'));
   if (probe) write(join(app.dir, 'probe.mjs'), probeScript);
@@ -63,7 +70,7 @@ test('optional Kit resolution and CLI usage remain deterministic', async (t) => 
   try {
     process.env.GHOSTSHIP_REVIEW_KIT = join(f.dir, 'invalid-kit');
     assert.equal((await inspectRun((await cli([...f.args, '--loop', '--no-kit'])).run)).init.kit, null);
-    assert.notEqual(getCode(await cli([...f.args, '--loop'], 2)), 'KIT_REQUIRED');
+    assert.equal(getCode(await cli([...f.args, '--loop'], 2)), 'KIT_UNAVAILABLE');
     delete process.env.GHOSTSHIP_REVIEW_KIT;
     const optional = await cli([...f.args, '--loop', '--max-orbits', '30']);
     assert.equal((await inspectRun(optional.run)).init.kit, null);
@@ -88,6 +95,43 @@ test('optional Kit resolution and CLI usage remain deterministic', async (t) => 
   const plain = (await cli([...f.args, '--no-kit'])).run;
   assert.equal(getCode(await cli(['verify', '--run', plain], 1)), 'KIT_REQUIRED');
   for (const stage of ['init', 'orbit', 'reinject']) assert.equal(getCode(await cli(['loop', stage, '--run', plain], 1)), 'LOOP_MODE_REQUIRED');
+  assert.equal(getCode(await cli(['loop', 'ref', '--run', plain, '--id', 'example', '--topic', 'Comparison',
+    '--file', f.file('reference.txt', 'External evidence')], 1)), 'LOOP_MODE_REQUIRED');
+});
+
+test('loop and strict stages are isolated in the CLI and the ledger', async (t) => {
+  const f = await setup(t);
+  assert.equal(getCode(await cli([...f.args, '--world', '--loop', '--no-kit'], 2)), 'CLI_USAGE');
+  const file = f.file('strict.json', {});
+  for (const args of [['brief'], ['amend'], ['contract', '--file', file], ['plan', '--file', file],
+    ['world', 'spec', '--file', file], ['world', 'check'], ['world', 'reinject'], ['build-gate'], ['build-gate', '--slice', 'first']]) {
+    assert.equal(getCode(await f.call(args, [], 1)), 'STRICT_STAGE_IN_LOOP', args.join(' '));
+  }
+  await f.init();
+  const [init, attempt] = backupLedger(f.run);
+  writeLedger(f.run, [{ ...init, world: true }, attempt]);
+  assert.equal(getCode(await f.call(['status'], [], 2)), 'CORRUPT_LEDGER');
+  writeLedger(f.run, [init, attempt, { ...attempt, stage: 'brief', outcome: 'fail' }]);
+  assert.equal(getCode(await f.call(['status'], [], 2)), 'CORRUPT_LEDGER');
+});
+
+test('cross-vendor lenses require an identified implementing vendor', async (t) => {
+  const f = await setup(t);
+  const args = [...f.args.slice(0, -2), '--loop', '--no-kit'];
+  for (const flags of [['--require-lens'], ['--profile', 'critical']]) {
+    assert.equal(getCode(await cli([...args, ...flags], 1)), 'LOOP_VENDOR_REQUIRED');
+  }
+  const { run } = await cli(args);
+  const { axes } = data();
+  axes[1].probe = { kind: 'perceptual', description: 'Check the neighboring behavior.' };
+  const file = f.file('no-vendor.json', data({ axes }));
+  const init = ['loop', 'init', '--run', run, '--file', file];
+  assert.equal(getCode(await cli(init, 1)), 'LOOP_VENDOR_REQUIRED');
+  axes[1].probe.lensRequired = false;
+  f.file('no-vendor.json', data({ axes }));
+  const lens = f.lens({ loopSha256: sha256(readFileSync(file)) });
+  assert.equal(getCode(await cli([...init, '--lens', lens], 1)), 'LOOP_LENS_REQUIRED');
+  await cli(init);
 });
 
 test('loop init validates rings, source anchors, supersession, guards and product answers', async (t) => {
@@ -109,10 +153,7 @@ test('loop init validates rings, source anchors, supersession, guards and produc
     const bad = [{ ...axes[0], probe: { kind: 'command', argv } }, ...axes.slice(1)];
     assert.equal(getCode(await f.init(data({ rules: [old, active], axes: bad }), 1)), 'LOOP_PROBE_TRIVIAL');
   }
-  const spec = data({ maxOrbits: 8, rules: [old, active], axes, openQuestions: [
-    { id: 'output', question: 'Which output?', options: ['first', 'second'] },
-    { id: 'detail', question: 'Which detail?', options: ['small', 'large'] },
-  ] });
+  const spec = data({ maxOrbits: 8, rules: [old, active], axes, openQuestions: questions });
   const pending = await f.init(spec, 1);
   assert.equal(getCode(pending), 'OPEN_QUESTIONS_PENDING');
   assert.deepEqual(pending.blockers[0].options, ['first', 'second']);
@@ -130,6 +171,19 @@ test('loop init validates rings, source anchors, supersession, guards and produc
   assert.equal((await inspectRun(f.run)).latest['loop-init'].attempt, resolved.attempt);
 });
 
+test('only the final pending answer asks for a lens and a failed replacement abandons old questions', async (t) => {
+  const f = await setup(t, ['--loop', '--no-kit', '--require-lens']);
+  const pending = await f.init(data({ openQuestions: questions }), 1);
+  assert.match(pending.next[0], /output=/);
+  assert.doesNotMatch(pending.next[0], /--lens/);
+  const last = await f.call(['loop', 'init'], ['--answer', 'output=first'], 1);
+  assert.match(last.next[0], /detail=.*--lens/);
+  const replacement = data({ outOfScopePaths: [{ path: '../invalid' }] });
+  assert.equal(getCode(await f.init(replacement, 1)), 'INVALID_LOOP');
+  assert.match((await f.call(['next'], [], 1)).next[0], /--file/);
+  assert.equal(getCode(await f.call(['loop', 'init'], ['--answer', 'detail=small'], 1)), 'INVALID_LOOP');
+});
+
 test('required initialization and pivot lenses bind the exact input and counted observation', async (t) => {
   const f = await setup(t, ['--loop', '--no-kit', '--profile', 'critical']);
   const spec = data(), file = f.file('loop.json', spec);
@@ -137,6 +191,9 @@ test('required initialization and pivot lenses bind the exact input and counted 
   assert.equal(getCode(await f.init(spec, 1)), 'LOOP_LENS_REQUIRED');
   assert.equal(getCode(await f.init(spec, 1, ['--lens', f.lens({ loopSha256: 'wrong' })])), 'LOOP_LENS_HASH_MISMATCH');
   const same = { vendor: ' AUTHOR ', model: 'reviewer', kind: 'cross-domain' };
+  for (const extra of [{ nextHypothesis: 'Unexpected pivot field' }, { attestations: [] }, { unknownField: true }]) {
+    assert.equal(getCode(await f.init(spec, 1, ['--lens', f.lens({ loopSha256: digest, ...extra })])), 'INVALID_LOOP');
+  }
   for (const extras of [{ lens: same }, { missingAxes: ['main'] }, { missingRules: ['rule'] }, { blockers: ['open'] }, { verdict: 'FAIL' }]) {
     assert.equal(getCode(await f.init(spec, 1, ['--lens', f.lens({ loopSha256: digest, ...extras })])), 'LOOP_LENS_REQUIRED');
   }
@@ -151,6 +208,9 @@ test('required initialization and pivot lenses bind the exact input and counted 
   assert.equal(getCode(await f.orbit(flags, 1)), 'LOOP_PIVOT_LENS_REQUIRED');
   const binding = { observationAttempt: previous.attempt, observationSha256: previous.engine.artifacts.observation.sha256,
     nextHypothesis: 'New path' };
+  for (const wrong of [{ observationAttempt: '3' }, { observationSha256: false }, { nextHypothesis: [] }, { unknownField: true }]) {
+    assert.equal(getCode(await f.orbit([...flags, '--lens', f.lens({ ...binding, ...wrong })], 1)), 'INVALID_LOOP');
+  }
   for (const wrong of [{ observationAttempt: previous.attempt - 1 }, { observationSha256: 'wrong' }, { nextHypothesis: 'wrong' }]) {
     assert.equal(getCode(await f.orbit([...flags, '--lens', f.lens({ ...binding, ...wrong })], 1)), 'LOOP_PIVOT_LENS_REQUIRED');
   }
@@ -188,9 +248,60 @@ test('zero-diff baseline is uncounted and native verify requires clean current c
   assert.equal(receipt.evidence['loop-init'].attempt, spec.attempt);
   assert.deepEqual(receipt.evidence['loop-orbit'].artifacts.observation, passed.engine.artifacts.observation);
   assert.deepEqual((await f.call(['next'])).next, []);
+  write(dirty, 'After verification\n');
+  for (const stage of ['status', 'next']) {
+    const stale = await f.call([stage], [], 1);
+    assert.ok(stale.staleReasons.includes('LOOP_WORKTREE_DIRTY'));
+    assert.match(stale.next[0], /^ghostship verify /);
+  }
+  unlinkSync(dirty);
+  assert.deepEqual((await f.call(['next'])).next, []);
   gitTest(f.app.dir, 'commit', '--allow-empty', '-m', 'Move the source revision');
   assert.ok((await f.call(['status'], [], 1)).staleReasons.includes('HEAD_CHANGED:app'));
   assert.equal(getCode(await f.call(['verify'], [], 1)), 'STAGE_PREREQUISITE');
+});
+
+test('a pending revision blocks verification until the draft is replaced', async (t) => {
+  const f = await setup(t);
+  await f.init();
+  f.close('main', 'neighbor', 'fault');
+  await f.orbit();
+  const verified = await f.call(['verify']);
+  await f.init(data({ openQuestions: questions }), 1, revise);
+  for (const stage of [['review', 'prep'], ['verify']]) {
+    assert.equal(getCode(await f.call(stage, [], 1)), 'OPEN_QUESTIONS_PENDING');
+  }
+  const stale = await f.call(['status'], [], 1);
+  assert.equal(stale.attempt, verified.attempt);
+  assert.deepEqual(stale.staleReasons, ['OPEN_QUESTIONS_PENDING']);
+  assert.match(stale.next[0], /--answer .*output/);
+  const replacement = await f.call(['loop', 'init'], ['--file', join(f.dir, 'missing-input.json'), ...revise], 2);
+  assert.match(replacement.blockers[0].message, /ENOENT/);
+  assert.deepEqual((await f.call(['next'])).next, []);
+});
+
+test('replay requires a pinned step observation with one passing result for every spec axis', async (t) => {
+  const f = await setup(t);
+  await f.init();
+  f.close('main', 'neighbor', 'fault');
+  const orbit = await f.orbit();
+  await f.call(['verify']);
+  const original = backupLedger(f.run);
+  const { file } = orbit.engine.artifacts.observation;
+  const evidence = await readJson(file);
+  for (const change of [{ pointA: true }, { results: evidence.results.slice(1) },
+    { results: [{ ...evidence.results[0], status: 'fail' }, ...evidence.results.slice(1)] }]) {
+    write(file, { ...evidence, ...change });
+    const events = structuredClone(original);
+    const replay = events.at(-2);
+    replay.engine.artifacts.observation.sha256 = sha256(readFileSync(file));
+    events.at(-1).inputs.upstream['loop-orbit'] = entryPin(replay);
+    writeLedger(f.run, events);
+    const state = await inspectRun(f.run);
+    assert.deepEqual(state.stages['loop-orbit'].staleReasons, ['LOOP_OBSERVATION_OPEN']);
+    assert.ok((await f.call(['next'], [], 1)).staleReasons.includes('LOOP_REQUIRED'));
+    assert.equal(getCode(await f.call(['verify'], [], 1)), 'STAGE_PREREQUISITE');
+  }
 });
 
 test('scope is adaptive and a protected rename or new descendant is blocked', async (t) => {
@@ -216,6 +327,41 @@ test('scope is adaptive and a protected rename or new descendant is blocked', as
   assert.deepEqual(after.engine.openAxes, []);
 });
 
+test('protected paths are compared from the merge base of divergent branches', async (t) => {
+  const f = await setup(t);
+  gitTest(f.app.dir, 'switch', 'baseline');
+  write(join(f.app.dir, 'value.mjs'), 'export const value = 42;\n');
+  commit(f.app.dir, 'Change a protected path only on the base branch');
+  gitTest(f.app.dir, 'switch', 'main');
+  await f.init(data({ outOfScopePaths: [{ path: 'value.mjs' }] }));
+  await f.orbit(['--kind', 'baseline']);
+  write(join(f.app.dir, 'value.mjs'), 'export const value = 42;\n');
+  commit(f.app.dir, 'Make the same protected change locally');
+  assert.equal(getCode(await f.orbit([], 1)), 'OUT_OF_SCOPE_WRITE');
+});
+
+test('loop worktree and scope checks include ignored submodules', async (t) => {
+  const f = await setup(t);
+  const sub = repoFixture(join(f.dir, 'child'));
+  gitTest(f.app.dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', sub.dir, 'module');
+  gitTest(f.app.dir, 'config', '-f', '.gitmodules', 'submodule.module.ignore', 'all');
+  commit(f.app.dir, 'Pin the submodule and its ignore setting');
+  gitTest(f.app.dir, 'branch', '-f', 'baseline', 'HEAD');
+  await f.init(data({ outOfScopePaths: [{ path: 'module' }] }));
+  f.close('main', 'neighbor', 'fault');
+  await f.orbit();
+  await f.call(['verify']);
+  const module = join(f.app.dir, 'module');
+  const dirty = write(join(module, 'extra.txt'), 'Untracked submodule content');
+  assert.equal(gitTest(f.app.dir, 'status', '--porcelain', '--untracked-files=all'), '');
+  assert.ok((await f.call(['status'], [], 1)).staleReasons.includes('LOOP_WORKTREE_DIRTY'));
+  unlinkSync(dirty);
+  gitTest(module, 'checkout', '--detach', sub.base);
+  gitTest(f.app.dir, 'add', '--force', 'module');
+  gitTest(f.app.dir, 'commit', '-m', 'Change the protected submodule revision');
+  assert.equal(getCode(await f.orbit([], 1)), 'OUT_OF_SCOPE_WRITE');
+});
+
 test('perceptual closure pins exact binary artifacts and rejects self-certification', async (t) => {
   const f = await setup(t);
   const spec = data();
@@ -237,6 +383,16 @@ test('perceptual closure pins exact binary artifacts and rejects self-certificat
   assert.equal(getCode(await f.ref('binary', png, [], 1)), 'INVALID_LOOP');
   assert.equal(getCode(await f.ref('unknown-axis', png, ['--axis', 'missing'], 1)), 'INVALID_LOOP');
   assert.equal(getCode(await f.ref('internal', join(f.run, 'idea.bin'), [], 1)), 'LOOP_REF_INVALID_SOURCE');
+  const sibling = (await cli([...f.args, '--loop', '--no-kit'])).run;
+  const siblingAlias = join(f.dir, 'sibling-alias');
+  symlinkSync(sibling, siblingAlias, 'junction');
+  const externalAlias = join(sibling, 'external-alias');
+  symlinkSync(f.dir, externalAlias, 'junction');
+  const blockedSources = [join(f.run, 'idea.bin'), join(sibling, 'ledger.jsonl'), join(siblingAlias, 'idea.bin'),
+    join(externalAlias, basename(note))];
+  for (const source of blockedSources) {
+    assert.equal(getCode(await f.ref('internal', source, [], 1)), 'LOOP_REF_INVALID_SOURCE');
+  }
   const live = f.file('live.bin', Buffer.from([0, 255, 13, 10, 10]));
   const row = { axisId: 'neighbor', status: 'pass', liveFile: live, refId: 'binary', summary: 'Live result observed' };
   const observe = (observations) => f.file('observe.json', { schema: 1, observations });
@@ -249,18 +405,27 @@ test('perceptual closure pins exact binary artifacts and rejects self-certificat
   const lines = reinject.engine.reinjectLines.join('\n');
   for (const heading of ['FORBID', 'REVOKED', 'OUT OF SCOPE', 'OPEN AXES', 'PINNED REFS', 'BUDGET']) assert.ok(lines.includes(heading));
   assert.ok(lines.includes(evidence.results[0].livePin.sha256));
+  assert.match(lines, /binary \[neighbor\]/);
+  assert.match(lines, /unknown 0\/3/);
   assert.deepEqual(readFileSync(join(f.run, 'ledger.jsonl')), ledger);
   assert.deepEqual(readdirSync(f.run), files);
   f.close('main', 'fault');
   assert.deepEqual((await f.orbit([], 1)).engine.openAxes, ['neighbor']);
   const runObserve = (...rows) => ['--observe', observe(rows)];
+  const reinjectLines = async () => (await f.call(['loop', 'reinject'])).engine.reinjectLines;
+  assert.ok(!(await reinjectLines()).some((line) => line.startsWith('main |')));
   assert.equal(getCode(await f.orbit(runObserve({ ...row, axisId: 'main' }), 1)), 'LAZY_ABSTENTION_BLOCKED');
+  assert.ok((await reinjectLines()).some((line) => line.startsWith('main |')));
   assert.equal(getCode(await f.orbit(runObserve({ ...row, liveFile: join(f.run, 'ledger.jsonl') }), 1)), 'INVALID_LOOP');
   assert.equal(getCode(await f.orbit(runObserve({ ...row, liveFile: baseline.inputs.live[0].file }), 1)), 'INVALID_LOOP');
   assert.equal(getCode(await f.orbit(runObserve({ ...row, liveFile: join(f.dir, 'observe.json') }), 1)), 'INVALID_LOOP');
+  for (const liveFile of [...blockedSources, undefined, join(f.dir, 'missing.bin'), f.dir]) {
+    assert.equal(getCode(await f.orbit(runObserve({ ...row, liveFile }), 1)), 'INVALID_LOOP');
+  }
   assert.equal(getCode(await f.orbit(runObserve({ ...row, refId: undefined }), 1)), 'LOOP_REF_REQUIRED');
   assert.equal(getCode(await f.orbit(runObserve(row), 1)), 'LOOP_PERCEPTUAL_LENS_REQUIRED');
   const attestation = { axisId: 'neighbor', liveSha256: sha256(readFileSync(live)), refSha256: first.engine.ref.sha256 };
+  assert.equal(getCode(await f.orbit([...runObserve(row), '--lens', f.lens(attestation)], 1)), 'INVALID_LOOP');
   for (const overrides of [{ verdict: 'PASS_WITH_CHANGES' }, { lens: { vendor: 'author', model: 'reviewer', kind: 'cost' } },
     { attestations: [{ ...attestation, liveSha256: 'wrong' }] }, { attestations: [{ ...attestation, refSha256: 'wrong' }] }]) {
     const lens = f.lens({ attestations: [attestation], ...overrides });
@@ -287,8 +452,12 @@ test('axis expansion preserves stagnation and an empty commit or reused referenc
     assert.equal(verdict.engine.stagnantCount, expected);
     assert.equal(getCode(verdict), expected === 2 ? 'LOOP_PIVOT_REQUIRED' : 'LOOP_AXES_OPEN');
   }
-  const expanded = data({ axes: [...data().axes, commandAxis(['core', 'extra'])] });
+  const extra = { id: 'extra', ring: 'core', target: 'Observe the added path',
+    probe: { kind: 'perceptual', description: 'Inspect the added path.', lensRequired: false } };
+  const expanded = data({ axes: [...data().axes, extra] });
   await f.init(expanded, 0, ['--approve', '--reason', 'Cover the added path']);
+  const reinjected = (await f.call(['loop', 'reinject'])).engine.reinjectLines;
+  assert.equal(reinjected.filter((line) => line.endsWith('Unobserved')).length, 4);
   assert.match((await f.call(['next'], [], 1)).next.at(-1), /--kind pivot/);
   assert.equal(getCode(await f.orbit([], 1)), 'LOOP_PIVOT_REQUIRED');
   gitTest(f.app.dir, 'commit', '--allow-empty', '-m', 'Unchanged tree');
@@ -296,13 +465,19 @@ test('axis expansion preserves stagnation and an empty commit or reused referenc
   assert.equal(getCode(await f.orbit([...pivot, '--hypothesis', 'Attempt 0'], 1)), 'LOOP_PIVOT_REQUIRED');
   const fresh = [...pivot, '--hypothesis', 'New hypothesis'];
   assert.equal(getCode(await f.orbit([...fresh, '--ref', 'first'], 1)), 'LOOP_PIVOT_NO_CHANGE');
+  const observeRef = (refId) => ['--observe', f.file('pivot-observe.json', {
+    schema: 1, observations: [{ axisId: 'extra', status: 'open', summary: 'Compare the alternative', refId }],
+  })];
+  assert.equal(getCode(await f.orbit([...fresh, ...observeRef('unknown')], 1)), 'INVALID_LOOP');
   await f.ref('alias', reference);
   assert.equal(getCode(await f.orbit([...fresh, '--ref', 'alias'], 1)), 'LOOP_PIVOT_NO_CHANGE');
   await f.ref('second', f.file('new-reference.txt', 'A newly observed alternative'));
-  const updated = await f.orbit([...fresh, '--ref', 'second'], 1);
+  const updated = await f.orbit([...fresh, '--ref', 'first', ...observeRef('second')], 1);
   assert.equal(getCode(updated), 'LOOP_AXES_OPEN');
   assert.equal(updated.engine.orbits, 4);
   assert.equal(updated.engine.stagnantCount, 0);
+  assert.deepEqual(updated.engine.refs, ['first', 'second']);
+  assert.equal(updated.inputs.refs.length, 2);
   assert.deepEqual(updated.engine.openAxes, ['extra', 'fault', 'main', 'neighbor']);
 });
 
@@ -315,7 +490,10 @@ test('exhausted budget retains exact open axes and probe errors cap free retries
   assert.equal(getCode(exhausted), 'LOOP_BUDGET_EXHAUSTED');
   assert.match(exhausted.blockers[0].message, /fault, neighbor$/);
   gitTest(f.app.dir, 'commit', '--allow-empty', '-m', 'Move the source revision');
-  assert.equal((await f.orbit([], 1)).engine.orbits, 2);
+  const repeated = await f.orbit([], 1);
+  assert.equal(getCode(repeated), 'LOOP_BUDGET_EXHAUSTED');
+  assert.equal(repeated.engine.orbits, 2);
+  assert.equal(repeated.engine.counted, false);
   const axes = data().axes;
   axes[0].probe.argv = [join(f.dir, 'missing-executable'), 'probe.mjs'];
   await f.init(data({ axes, maxOrbits: 8 }), 0, ['--approve', '--reason', 'Replace the probe']);
@@ -328,6 +506,54 @@ test('exhausted budget retains exact open axes and probe errors cap free retries
   }
   assert.equal(getCode(await f.orbit([], 1)), 'LOOP_PROBE_UNAVAILABLE');
   assert.equal(getCode(await f.orbit(['--kind', 'baseline'], 1)), 'LOOP_BASELINE_CLOSED');
+  await f.init(data({ maxOrbits: 8 }), 0, revise);
+  assert.match((await f.call(['next'], [], 1)).next.at(-1), /--kind step/);
+  const recovered = await f.orbit([], 1);
+  assert.equal(recovered.engine.unknownStreak, 0);
+  assert.equal(recovered.engine.orbits, 3);
+});
+
+test('baseline failures use the retry budget and a revised spec restores probe availability', async (t) => {
+  const f = await setup(t);
+  const { axes } = data();
+  axes[0].probe.argv[0] = join(f.dir, 'missing-executable');
+  await f.init(data({ axes }));
+  const baseline = ['--kind', 'baseline'];
+  for (const n of [1, 2, 3]) {
+    const attempt = await f.orbit(baseline, 2);
+    assert.equal(getCode(attempt), 'LOOP_PROBE_ERROR');
+    assert.deepEqual([attempt.engine.pointA, attempt.engine.counted, attempt.engine.orbits, attempt.engine.unknownStreak],
+      [true, false, 0, n]);
+  }
+  const cap = await f.orbit(baseline, 1);
+  assert.equal(getCode(cap), 'LOOP_PROBE_UNAVAILABLE');
+  assert.equal(cap.inputs.logs, undefined);
+  const blocked = (await f.call(['loop', 'reinject'])).engine;
+  assert.equal(blocked.budget.unknownStreak, 3);
+  assert.match(blocked.reinjectLines.at(-1), /unknown 3\/3/);
+  await f.init(data(), 0, revise);
+  const reinject = (await f.call(['loop', 'reinject'])).engine;
+  assert.equal(reinject.budget.unknownStreak, 0);
+  assert.ok(reinject.reinjectLines.some((line) => line.startsWith('main |') && line.endsWith('Unobserved')));
+  assert.match((await f.call(['next'], [], 1)).next.at(-1), /--kind step/);
+  const recovered = await f.orbit(baseline);
+  assert.equal(recovered.engine.unknownStreak, 0);
+  assert.equal(recovered.engine.orbits, 0);
+});
+
+test('reinject bounds axis summaries and the number of displayed rows', async (t) => {
+  const f = await setup(t);
+  const { axes } = data();
+  axes[0].probe = { kind: 'perceptual', description: 'Read the live result.', lensRequired: false };
+  await f.init(data({ axes, outOfScopePaths: Array.from({ length: 20 }, (_, i) => ({ path: 'protected/' + i })) }));
+  await f.orbit(['--kind', 'baseline', '--observe', f.file('long-observation.json', { schema: 1,
+    observations: [{ axisId: 'main', status: 'open', summary: 'Long summary '.repeat(400) }],
+  })]);
+  const { engine } = await f.call(['loop', 'reinject']);
+  assert.ok(engine.reinjectLines.length <= 21);
+  assert.ok(engine.reinjectLines.every((line) => line.length <= 320));
+  assert.ok(engine.reinjectLines.some((line) => /^OUT OF SCOPE \(\+\d+ more\)$/.test(line)));
+  assert.ok(engine.reinjectLines.some((line) => line.startsWith('main |') && line.includes('Long summary')));
 });
 
 test('only an unseen strict subset breaks stagnation', async (t) => {
@@ -377,6 +603,10 @@ test('native world verification keeps strict prerequisites and records a world r
   assert.equal(receipt.mode, 'world');
   assert.equal(receipt.reviewKit, null);
   assert.deepEqual(Object.keys(receipt.evidence), ['brief', 'build-gate', 'plan', 'world-spec', 'world-check']);
+  const dirt = write(join(f.app.dir, 'pending.txt'), 'Changed after verification');
+  assert.ok((await f.call(['next'], [], 1)).staleReasons.includes('WORLD_WORKTREE_DIRTY'));
+  unlinkSync(dirt);
+  assert.deepEqual((await f.call(['next'])).next, []);
 });
 
 test('attached Kit prepares review from the passing loop promises bridge', async (t) => {
@@ -390,5 +620,16 @@ test('attached Kit prepares review from the passing loop promises bridge', async
   assert.deepEqual(prepared.inputs.mrDesc, init.engine.artifacts.bridge);
   assert.equal(basename(prepared.inputs.mrDesc.file), 'loop-promises.md');
   assert.deepEqual(Object.keys(prepared.inputs.upstream), ['loop-init', 'loop-orbit']);
+  const bridge = init.engine.artifacts.bridge.file, bytes = readFileSync(bridge);
+  write(bridge, 'Changed promises');
+  assert.equal(getCode(await f.call(['review', 'prep'], [], 1)), 'LOOP_PROMISES_CHANGED');
+  assert.equal(getCode(await f.call(['review', 'prep'], ['--mr-desc', bridge], 1)), 'STAGE_PREREQUISITE');
+  write(bridge, bytes);
+  const records = backupLedger(f.run);
+  records[0].kit.sha = '0'.repeat(40);
+  writeLedger(f.run, records);
+  assert.match((await f.call(['status'])).next[0], /review gate/);
+  await f.call(['loop', 'reinject']);
+  assert.equal(getCode(await f.call(['review', 'prep'], [], 1)), 'KIT_SHA_CHANGED');
   assert.equal((await readLedger(f.run)).ok, true);
 });
