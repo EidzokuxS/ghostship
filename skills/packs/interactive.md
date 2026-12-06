@@ -35,10 +35,16 @@ active load - never only in an empty scene.
 
 ## Platform notes (grown from real escapes)
 
+- **Headless OS cursor safety (Windows Chrome):** On Windows, Playwright
+  `channel: 'chrome'` (`--headless=new`) still calls Win32 `ClipCursor` when a
+  page invokes `requestPointerLock()`, stealing the user's real desktop cursor.
+  Never run unshimmed `requestPointerLock()` in headless automation; `ghostship
+  sense` virtualizes pointer lock by default so automated tests never touch the
+  user's OS cursor.
 - **Browser Pointer Lock 2.0:** Real browsers consume the first `Escape` as
   an unlock gesture and reject immediate relock without fresh user activation;
-  synthetic automation can hide this. Verify pointer-lock state, keydown, and
-  visible resume click via `sense sweep`.
+  synthetic automation can hide this. Audit pointer-lock re-request handlers
+  and verify the visible resume click route cleanly.
 - **Browser WebAudio:** Audio contexts start suspended until user activation.
   Use `sense strip --audio` to verify context state and distinct sound recipes
   alongside listening.
