@@ -13,6 +13,19 @@ pruning, and optional packs under `skills/packs/` (such as
 [interactive.md](skills/packs/interactive.md)) only when the domain calls for
 them.
 
+## Install
+
+Requires Node 22.13 or newer.
+
+```sh
+git clone https://github.com/EidzokuxS/ghostship.git
+node ghostship/cli.mjs install
+```
+
+Ghostship registers with existing Codex, Claude, Agents, and T3 Antigravity hosts.
+Use `--dir <skills-dir>` for a custom location. Run `node ghostship/cli.mjs uninstall`
+with the same `--dir` if used to remove the registration.
+
 ## Run locally
 
 Requires Node `22.13.0` or newer. From a checkout, use `node /path/to/ghostship/cli.mjs`

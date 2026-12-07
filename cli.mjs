@@ -2,10 +2,14 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { manageSkills } from './lib/install.mjs';
 import { diffSnapshots, strip, sweep } from './lib/sense.mjs';
 
 const help = [
   'Ghostship records evidence from a running surface.',
+  '',
+  'ghostship install [--dir DIR[,DIR]] [--force] [--dry-run] [--json]',
+  'ghostship uninstall [--dir DIR[,DIR]] [--dry-run] [--json]',
   '',
   'ghostship sense strip --url <url> --out <dir>',
   '  [--frames 8] [--interval 200] [--viewport 1280x720] [--script <file>]',
@@ -24,6 +28,7 @@ const help = [
 
 const string = { type: 'string' };
 const boolean = { type: 'boolean' };
+const skillOptions = { dir: { ...string, multiple: true }, 'dry-run': boolean, json: boolean };
 const browser = { url: string, out: string, cwd: string, playwright: string };
 const commands = {
   strip: { ...browser, frames: string, interval: string, viewport: string, script: string,
@@ -45,11 +50,26 @@ function csv(value) {
   return value.split(',').map((part) => part.trim()).filter(Boolean);
 }
 
+async function changeSkills(command, args) {
+  const options = command === 'install' ? { ...skillOptions, force: boolean } : skillOptions;
+  const { values } = parseArgs({ args, options });
+  const dirs = values.dir?.flatMap(csv);
+  if (dirs && !dirs.length) throw new Error('--dir requires at least one skill directory.');
+  const results = await manageSkills(command, { dirs, force: values.force, dryRun: values['dry-run'] });
+  if (values.json) console.log(JSON.stringify(results, null, 2));
+  else if (!results.length) console.log('No agent skill directories found. Use --dir to choose one.');
+  else for (const { path, status, message } of results) {
+    console.log(status + ' ' + path + (message ? ' (' + message + ')' : ''));
+  }
+  if (results.some(({ status }) => status === 'error' || status === 'skipped_unowned')) process.exitCode = 1;
+}
+
 async function main(args) {
   if (!args.length || args.includes('--help') || args.includes('-h')) {
     console.log(help);
     return;
   }
+  if (args[0] === 'install' || args[0] === 'uninstall') return changeSkills(args[0], args.slice(1));
   const [noun, verb, ...flags] = args;
   if (noun !== 'sense' || !Object.hasOwn(commands, verb)) throw new Error('See ghostship --help for commands.');
   const { values, positionals } = parseArgs({ args: flags, options: commands[verb], allowPositionals: verb === 'diff' });
