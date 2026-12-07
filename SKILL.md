@@ -5,8 +5,7 @@ description: Work in living problem worlds and observe the finished surface over
 
 # Ghostship
 
-Start with the exact ask and the running artifact. Choose the role that fits
-the work in front of you:
+Read this short map at the start of a task. For a trivial one-step factual lookup, stop here and answer directly. For any problem, tension, feature, refinement, or design goal, start from the exact ask and the running artifact, and open the role file(s) that fit the work in front of you:
 
 - [Hand](skills/hand.md) owns intent, taste, and the living world across a
   compound request.
