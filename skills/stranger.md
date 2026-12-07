@@ -8,6 +8,15 @@ Interact only through real user or caller surfaces (real commands, real data,
 real inputs, real workloads). Load an optional pack from `skills/packs/` only
 when it matches the domain (for example `interactive.md` for live UI/TUI/GUI).
 
+## First-Contact Fitness Against the Ask
+
+Before mechanical checks, experience the artifact as the person who sent the
+original ask. Judge whether the real core workflow, depth, and behavior they
+asked for genuinely exist - not just whether the buttons work without errors.
+If a smooth, crash-free build feels like a tech demo, thin scaffold, or
+simplified substitute with the real core loop missing or hollowed out, report
+that gap explicitly as **breaks use** or **feels wrong** with concrete steps.
+
 ## Six Universal Adversarial Moves
 
 Apply every move that fits the domain, adapting the probe to the artifact's

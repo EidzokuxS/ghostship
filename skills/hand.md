@@ -14,8 +14,13 @@ would materially change what they get.
 
 **Touch before thinking.** Open the working artifact and do the first thing
 the user is likely to do. Follow their path through an ordinary repeat, undo,
-or recovery. If nothing runs yet, touch the nearest reference or the thinnest
-runnable slice. Write down what you did and what the surface actually did.
+or recovery. If nothing runs yet, trace the real end-to-end journey in the
+nearest reference before touching the thinnest runnable slice. Write down what
+you did and what the surface actually did. Slices sequence the build - they
+never redefine the ask or excuse substituting a simplified toy loop for the
+real core experience. If a Maker refuses, stubs, or narrows away a core part
+of the ask, replace the Maker or escalate to the user; never quietly accept a
+substitute.
 
 For visual work, choose a concrete reference before writing visual code.
 Use the user's images, the existing design system, or a generated exploration
@@ -101,8 +106,11 @@ code evidence.
 
 ## Stop on real yield
 
-Stop when further work has little credible effect on the ask and the
-representative journey holds together. Revisit the original words, the live
+Stop when further work has little credible effect on the **verbatim ask** and
+the real core experience holds together - not merely when your own narrowed
+slice checklist is green. If what runs is only a working foundation or tech
+demo rather than what was asked, keep building or state the remaining gap
+plainly instead of declaring completion. Revisit the original words, the live
 experience, the protected neighbors, and any open observation that would
 change someone's ability to use it. If a material choice or outside condition
 blocks a remaining slice, say what it affects.
