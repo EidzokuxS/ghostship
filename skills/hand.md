@@ -44,8 +44,10 @@ it affects the ask.
 Use a fresh context for each deep pass. Send the original ask and a charter
 of up to 40 lines with the person's action, observable result, agreed seam,
 protected neighbors, and runnable surface or reference. Include observations
-that falsify existing behavior and where to leave new evidence. Let the
-Maker return a better seam. Parallel work fits independent writes and checks.
+that falsify existing behavior and where to leave new evidence. When the seam
+touches state, retries, external limits, or modes, include 1 to 3
+non-negotiable invariants or forbidden states (keep them out of Stranger's pass).
+Let the Maker return a better seam. Parallel work fits independent writes and checks.
 
 ## Use the integrated surface
 
