@@ -36,6 +36,9 @@ bundled Chromium and virtualize pointer lock.
 
 ## Sense
 
+`ghostship sense` commands are agent-invoked CLI instruments for live observation
+and diagnostics (not manual steps for humans).
+
 ### Strip
 
 ```sh

@@ -1,6 +1,6 @@
 {
   "name": "ghostship",
-  "version": "1.0.0-alpha.1",
+  "version": "0.3.0",
   "description": "Living problem worlds and browser evidence",
   "type": "module",
   "engines": { "node": ">=22.13.0" },

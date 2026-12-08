@@ -51,10 +51,13 @@ Maker return a better seam. Parallel work fits independent writes and checks.
 
 Build from the resulting commits. Give a fresh Stranger the original ask and
 normal entry point. Keep known failures and builder assumptions out of the
-first pass. Revisit the input, interruption, recovery, and seams yourself.
+first pass. Run independent checks (Stranger, formal) in parallel when both are
+needed, and keep passes minimal instead of stacking redundant sequential rounds.
+Revisit the input, interruption, recovery, and seams yourself.
 Use strips for temporal changes, sweeps for input and dwell, and metrics
 alongside what people see, hear, and feel. A statechart can make unclear
-transitions discussable. When the repo uses AI Review Kit, run it directly
+transitions discussable; keep exploratory models outside the repo unless wired
+into the project's tests. When the repo uses AI Review Kit, run it directly
 under that repo's instructions and bring confirmed findings back to the code
 and product evidence.
 

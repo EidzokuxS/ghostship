@@ -1,11 +1,13 @@
 # Formal
 
 Use when a question about order, reachability, or an algorithm outgrows a
-few examples. Choose the tool for the claim.
+few examples and remains open (skip post-hoc modeling after live checks already
+settled the behavior). Choose the tool for the claim.
 
 - For a small finite state space, drive `ghostship sense statechart` from the
   real pure state and transition module where possible. Name transitions by
-  the user's actions.
+  the user's actions. Keep standalone models outside the target repo unless
+  imported and executed by the repo's tests.
 - For concurrent actors or temporal properties, use TLA+ and TLC. Compare
   the trace with the transitions in the owning code.
 - For a mathematical claim about an algorithm, use a proof tool such as

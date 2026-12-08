@@ -6,7 +6,9 @@ description: Work in living problem worlds and observe the finished surface over
 # Ghostship
 
 Start from the exact ask and the running artifact. For a one-step lookup,
-answer directly. For work that needs exploration, open the roles that fit.
+answer directly. For a narrow localized bugfix with no live UI or protocol
+surface, skip world notes and go straight to root cause, edge-case invariants,
+and permanent regression tests. For broader work, open the roles that fit.
 
 - [Hand](skills/hand.md) owns intent, taste, and the integrated experience.
 - [Maker](skills/maker.md) turns one coherent sub-world into a local commit.

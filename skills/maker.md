@@ -24,8 +24,10 @@ time, a state or metrics diff for machine observations, and direct readback
 when a frame cannot show the effect. Compare affected visual states with
 the selected reference where applicable.
 
-Review the diff, run relevant checks, and commit the coherent change and
-directly related tests. Follow host authorization for publication.
+Review the diff, run relevant checks, and commit the coherent change together
+with permanent, repeatable automated tests for the core behavior and regressions
+(do not rely only on disposable scratch scripts deleted before commit). Follow
+host authorization for publication.
 
 Return the commit SHA, user-visible result, evidence location and reproduction
 details, and any behavior you could not exercise. Point out a seam worth
