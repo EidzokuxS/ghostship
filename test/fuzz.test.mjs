@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { access, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { browserAvailable, decodeSheets, html, jsonAt, runCli, scratch, serve } from './browser-fixture.mjs';
+
+const icon = '<link rel="icon" href="data:,">';
+const run = (url, out, ...args) =>
+  runCli('sense', 'fuzz', '--url', url, '--out', out, '--viewport', '320x180', ...args);
+
+test('fuzz rejects file and non-HTTP targets before creating output or resolving Playwright', async (t) => {
+  const out = join(await scratch(t), 'uncreated');
+  for (const url of ['file:///tmp/index.html', 'ftp://localhost/file', 'not a URL']) {
+    await assert.rejects(run(url, out, '--playwright', 'missing'), /requires an HTTP\(S\) URL/);
+  }
+  await assert.rejects(access(out), { code: 'ENOENT' });
+  await assert.rejects(run('http://127.0.0.1', out, '--max-frames', '1'), /--max-frames requires an integer from 2/);
+});
+
+test('live fuzz decodes 0-anomaly and capped 17-anomaly sheets and repeats the seeded action sequence', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const base = await scratch(t), clean = join(base, 'clean'), noisy = join(base, '17 anomalies');
+  const url = await serve(t, (_, response) => html(response, icon +
+    '<main><button id="outside">Outside</button><section id="allowed"><button id="inside">Inside</button>' +
+    '<input id="text" type="text"></section></main>'));
+  const args = ['--steps', '17', '--settle-ms', '0', '--seed', '79', '--allow-selector', '#allowed'];
+  await run(url, clean, ...args);
+  await run(url, noisy, ...args, '--invariant-expr', 'false');
+  const [quiet, stress] = await Promise.all([jsonAt(clean, 'fuzz.json'), jsonAt(noisy, 'fuzz.json')]);
+  const labels = ({ frames }) => frames.map(({ step }) => step);
+  const choices = ({ events }) => events.map(({ action, arg, locator }) => ({ action, arg, locator }));
+  assert.deepEqual(labels(quiet), [0, 17], JSON.stringify(quiet.events.filter(({ anomalies }) => anomalies.length), null, 2));
+  assert.deepEqual(labels(stress), [0, ...Array.from({ length: 14 }, (_, i) => i + 1), 17]);
+  assert.equal(quiet.events.filter(({ anomalies }) => anomalies.length).length, 0);
+  assert.equal(stress.events.filter(({ anomalies }) => anomalies.some(({ kind }) => kind === 'invariant_falsy')).length, 17);
+  assert.deepEqual(choices(quiet), choices(stress));
+  assert.ok(quiet.events.some(({ locator }) => locator === '#inside' || locator === '#text'));
+  assert.ok(quiet.events.every(({ locator }) => locator !== '#outside'));
+  assert.deepEqual(await decodeSheets([clean, noisy]), [[640, 204], [1280, 816]]);
+});
+
+test('live fuzz dismisses dialogs, closes popups and stops direct and redirected cross-origin requests', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const base = await scratch(t), requests = [];
+  const outside = await serve(t, (request, response) => {
+    requests.push(request.url);
+    html(response, '<p>External</p>');
+  });
+  let intermediate = 0;
+  const url = await serve(t, (request, response) => {
+    if (request.url === '/redirect') {
+      response.writeHead(302, { Location: '/intermediate' }).end();
+    } else if (request.url === '/intermediate') {
+      intermediate++;
+      response.writeHead(302, { Location: outside + '/redirected' }).end();
+    } else {
+      const redirect = request.url.includes('redirect');
+      html(response, icon + '<div id="trigger">Open</div><script>' +
+        'document.querySelector("#trigger").onclick = () => {' +
+        'alert("hello"); document.body.dataset.confirm = String(confirm("continue?"));' +
+        'document.body.dataset.prompt = String(prompt("name?"));' +
+        'window.probePopup = window.open("about:blank"); window.probePopup.location.href = "/popup";' +
+        'setTimeout(() => { location.href = ' + JSON.stringify(redirect ? '/redirect' : outside + '/direct') + '; }, 30);' +
+        '};</script>');
+    }
+  });
+  const setup = join(base, 'setup.mjs');
+  await writeFile(setup, 'export default async (page, { context }) => { await page.evaluate(() => { window.setupDone = true }); if (context.pages().length !== 1) throw Error("unexpected page") }');
+  for (const route of ['direct', 'redirect']) {
+    const out = join(base, route);
+    await run(url + '/?route=' + route, out, '--steps', '1', '--seed', '4', '--settle-ms', '250',
+      '--allow-selector', '#trigger', '--cwd', base, '--setup-script', 'setup.mjs', '--invariant-expr',
+      'window.setupDone && window.probePopup?.closed && document.body.dataset.confirm === "false" && document.body.dataset.prompt === "null"');
+    const evidence = await jsonAt(out, 'fuzz.json');
+    assert.equal(evidence.events[0].action, 'click');
+    assert.deepEqual(evidence.dialogs.map(({ type }) => type), ['alert', 'confirm', 'prompt']);
+    assert.equal(evidence.popups.length, 1);
+    assert.equal(evidence.events[0].urlAfter, url + '/?route=' + route);
+    assert.equal(evidence.events[0].outcome.kind, 'blocked_navigation');
+    assert.deepEqual(evidence.blockedNavigations.map(({ url }) => url), [outside + '/' + (route === 'direct' ? route : 'redirected')]);
+    assert.deepEqual(evidence.errors, []);
+    assert.deepEqual(evidence.events[0].anomalies, []);
+  }
+  assert.equal(intermediate, 1);
+  assert.deepEqual(requests, []);
+});
+
+test('live fuzz observes stalled indicators, progression, replacement, layout and genuine browser errors', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (request, response) => {
+    if (request.url === '/missing') { response.writeHead(404).end(); return; }
+    if (request.url === '/broken') { request.socket.destroy(); return; }
+    html(response, icon + '<main style="width: 900px"><p aria-busy="true" id="stuck">Waiting</p>' +
+      '<p role="progressbar" id="progress" aria-valuenow="0">Loading</p>' +
+      '<p aria-busy="true" id="replaced">Replacing</p><p aria-busy="true" hidden id="hidden">Hidden</p></main>' +
+      '<script>console.error("observed console"); fetch("/missing"); fetch("/broken").catch(() => {});' +
+      'setTimeout(() => { throw Error("observed page error") }, 33);' +
+      'setInterval(() => { progress.setAttribute("aria-valuenow", Number(progress.getAttribute("aria-valuenow")) + 1);' +
+      'replaced.replaceWith(replaced.cloneNode(true)) }, 25);</script>');
+  });
+  await run(url, out, '--steps', '3', '--settle-ms', '160', '--stall-ms', '120', '--allow-selector', '#none');
+  const result = await jsonAt(out, 'fuzz.json');
+  const anomalies = result.events.flatMap(({ anomalies }) => anomalies);
+  const stalls = anomalies.filter(({ kind }) => kind === 'persistent_indicator');
+  assert.ok(stalls.length > 0);
+  for (const { locator, visibleMs, valueChanged } of stalls) {
+    assert.equal(locator, '#stuck');
+    assert.ok(visibleMs >= 120);
+    assert.equal(valueChanged, false);
+  }
+  assert.ok(anomalies.some(({ kind, scrollWidth, innerWidth }) => kind === 'horizontal_overflow' && scrollWidth > innerWidth + 2));
+  for (const type of ['console', 'page', 'http', 'network']) {
+    assert.ok(result.errors.some((error) => error.type === type), type);
+    assert.ok(anomalies.some(({ kind, error }) => kind === 'browser_error' && error.type === type), type);
+  }
+});
+
+test('live fuzz records a blank document through the CLI', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, icon + '<div id="empty"></div>'));
+  await run(url, out, '--steps', '1', '--settle-ms', '0', '--max-frames', '2',
+    '--invariant-expr', 'document.querySelector("#missing").value');
+  const result = await jsonAt(out, 'fuzz.json');
+  assert.ok(result.events[0].anomalies.some(({ kind }) => kind === 'blank_dom'));
+  assert.ok(result.events[0].anomalies.some(({ kind }) => kind === 'invariant_error'));
+  assert.deepEqual(result.frames.map(({ step }) => step), [0, 1]);
+});
+
+test('live fuzz dismisses beforeunload and walks only same-origin history', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const base = await scratch(t), requests = [];
+  const url = await serve(t, (request, response) => {
+    requests.push(request.url);
+    if (request.url === '/dialog') {
+      html(response, icon + '<button id="leave">Leave</button><script>' +
+        'leave.onclick = () => { addEventListener("beforeunload", (event) => event.preventDefault());' +
+        'location.href = "/cancelled" };</script>');
+    } else html(response, icon + '<main>History entry</main>');
+  });
+  const stay = join(base, 'dialog');
+  await run(url + '/dialog', stay, '--steps', '1', '--settle-ms', '150', '--seed', '4', '--allow-selector', '#leave');
+  const dialog = await jsonAt(stay, 'fuzz.json');
+  assert.deepEqual(dialog.dialogs.map(({ type }) => type), ['beforeunload']);
+  assert.equal(dialog.events[0].urlAfter, url + '/dialog');
+  assert.ok(!requests.includes('/cancelled'));
+
+  const setup = join(base, 'history.mjs'), history = join(base, 'history');
+  await writeFile(setup, 'export default (page, { url }) => page.goto(new URL("/second", url).href);');
+  await run(url + '/', history, '--setup-script', setup, '--steps', '18', '--settle-ms', '0',
+    '--allow-selector', '#none');
+  const result = await jsonAt(history, 'fuzz.json');
+  assert.ok(result.events.some(({ action, urlAfter }) => action === 'back' && urlAfter === url + '/'));
+  assert.ok(result.events.some(({ action, urlAfter }) => action === 'forward' && urlAfter === url + '/second'));
+  assert.ok(result.events.every(({ urlAfter }) => urlAfter.startsWith(url + '/')));
+  assert.ok(result.events.some(({ outcome }) => outcome.kind === 'out_of_scope_history'));
+});

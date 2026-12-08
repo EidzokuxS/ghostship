@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { createPixelMeter, diffSnapshots } from '../lib/sense.mjs';
+import { runInNewContext } from 'node:vm';
+import { createPixelMeter, diffMetrics, diffSnapshots, installExperienceProbe } from '../lib/sense.mjs';
+import { browserAvailable, html, jsonAt, scratch, serve } from './browser-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 const call = (...args) => promisify(execFile)(process.execPath, [cli, ...args]);
@@ -71,11 +73,131 @@ test('CLI reports text and JSON diffs without a browser', async (t) => {
   ]);
 });
 
-test('CLI help lists the three instruments and accepts help after a command', async () => {
+test('CLI help lists all six instruments and accepts help after a command', async () => {
   const root = await call('--help');
   assert.match(root.stdout, /sense strip --url/);
   assert.match(root.stdout, /sense sweep --url/);
   assert.match(root.stdout, /sense diff <before\.json>/);
+  assert.match(root.stdout, /sense fuzz --url/);
+  assert.match(root.stdout, /sense statechart <spec>/);
+  assert.match(root.stdout, /sense slop \[path\]/);
   assert.equal((await call('sense', 'strip', '--help')).stdout, root.stdout);
   await assert.rejects(call('sense', 'strip', '--url', 'http://localhost'), /requires --url and --out/);
+});
+
+test('experience probe distinguishes unsupported, zero tasks, observed tasks and queued tasks', () => {
+  const reads = [];
+  function probe(observer) {
+    const window = {};
+    runInNewContext('(' + installExperienceProbe.toString() + ')()', { window, PerformanceObserver: observer,
+      location: { href: 'http://localhost/' },
+      performance: { getEntriesByType: () => [], getEntriesByName: () => [] } });
+    return () => JSON.parse(JSON.stringify(window.__ghostshipExperience()));
+  }
+  class Observer {
+    static supportedEntryTypes = ['longtask'];
+    constructor(callback) { this.callback = callback; this.records = []; reads.push(this); }
+    observe(options) { this.options = JSON.parse(JSON.stringify(options)); }
+    takeRecords() { return this.records.splice(0); }
+  }
+  class WithoutLongtasks extends Observer { static supportedEntryTypes = ['paint']; }
+  for (const runtime of [undefined, WithoutLongtasks]) assert.equal(probe(runtime)().longTasks, null);
+  const read = probe(Observer), [observer] = reads;
+  assert.deepEqual(observer.options, { type: 'longtask', buffered: true });
+  assert.deepEqual(read().longTasks, { count: 0, maxMs: 0, totalMs: 0 });
+  observer.callback({ getEntries: () => [{ duration: 52.3 }] });
+  observer.records.push({ duration: 70 });
+  const metrics = read();
+  assert.deepEqual(metrics.longTasks, { count: 2, maxMs: 70, totalMs: 122.3 });
+  assert.deepEqual(read().longTasks, metrics.longTasks);
+  assert.deepEqual(metrics.startup, { domContentLoadedMs: null, loadMs: null, firstPaintMs: null, firstContentfulPaintMs: null });
+  assert.deepEqual(metrics.memory, { usedJsHeapMb: null });
+});
+
+test('numeric diffs align key, gap and press and keep null and zero arithmetic explicit', () => {
+  const a = (key, gapMs, first, second, dwell) => ({ key, gapMs,
+    roundTrip: { first: { inputLatencyMs: first }, second: { inputLatencyMs: second } },
+    afterFirstDwell: { before: { inputLatencyMs: dwell } } });
+  const before = { metrics: { startup: { loadMs: 0 }, longTasks: { count: NaN } },
+    trials: [a('Escape', 10, 4, Infinity, 4), a('Tab', 10, 10, 10, null), a('Escape', 20, 40, 4, 8)] };
+  const after = { metrics: { startup: { loadMs: 10 }, longTasks: { count: 3 } },
+    trials: [a('Escape', 20, 20, 6, 8), a('Escape', 10, 2, 1, 0), a('Tab', 10, 30, null, 0)] };
+  const results = diffMetrics(before, after);
+  const get = (metric) => results.find((result) => result.metric === metric);
+  assert.deepEqual(get('metrics.startup.loadMs'),
+    { metric: 'metrics.startup.loadMs', before: 0, after: 10, delta: 10, deltaPct: null });
+  assert.deepEqual(get('metrics.longTasks.count'),
+    { metric: 'metrics.longTasks.count', before: null, after: 3, delta: null, deltaPct: null });
+  assert.equal(get('trials["Escape"][10].first.inputLatencyMs').deltaPct, -50);
+  assert.equal(get('trials["Escape"][10].second.inputLatencyMs').before, null);
+  assert.equal(get('trials["Escape"][10].afterFirstDwell.inputLatencyMs').deltaPct, -100);
+  assert.equal(get('trials["Escape"][20].second.inputLatencyMs').deltaPct, 50);
+  assert.equal(get('trials["Tab"][10].first.inputLatencyMs').deltaPct, 200);
+  assert.ok(diffMetrics(before, after, { ignore: ['trials'] }).every(({ metric }) => metric.startsWith('metrics.')));
+});
+
+test('live strip captures early long tasks, navigation, paint and heap metrics through the CLI', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, '<link rel="icon" href="data:,">' +
+    '<h1>Entry surface</h1><script>const until = performance.now() + 85;' +
+    'while (performance.now() < until) {}</script>'));
+  await call('sense', 'strip', '--url', url, '--out', out, '--frames', '2', '--fps-ms', '80', '--wait-ms', '60',
+    '--viewport', '320x180');
+  const { metrics, ...previousShape } = await jsonAt(out, 'sense.json');
+  assert.equal(metrics.documentUrl, url + '/');
+  for (const [metric, value] of Object.entries(metrics.startup)) assert.ok(Number.isFinite(value) && value >= 0, metric);
+  assert.ok(metrics.startup.loadMs >= metrics.startup.domContentLoadedMs);
+  assert.ok(metrics.longTasks.count >= 1);
+  assert.ok(metrics.longTasks.maxMs >= 50);
+  assert.ok(metrics.longTasks.totalMs >= metrics.longTasks.maxMs);
+  assert.ok(metrics.memory.usedJsHeapMb > 0);
+  assert.deepEqual(Object.keys(previousShape), ['url', 'viewport', 'fps', 'frameTimesMs', 'meanBrightness',
+    'changedPixelPct', 'meanAbsDeltaPct', 'minLumaStep', 'minReversals', 'strobePixels', 'strobeRatio',
+    'strobeBounds', 'errors', 'audio']);
+  assert.deepEqual(previousShape.errors, []);
+});
+
+test('live sweep measures each trusted press and its reordered trials diff by key and gap', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response,
+    '<label>First <input autofocus></label><label>Second <input></label><label>Third <input></label>'));
+  await call('sense', 'sweep', '--url', url, '--out', out, '--keys', 'Escape,Tab', '--gaps', '50,70', '--dwell', '15',
+    '--snapshot-expr', '(async () => { await new Promise(requestAnimationFrame); return document.activeElement?.outerHTML })()');
+  const result = await jsonAt(out, 'sweep.json');
+  for (const trial of result.trials) {
+    for (const press of [trial.roundTrip.first, trial.roundTrip.second, trial.afterFirstDwell.before]) {
+      assert.equal(typeof press.inputLatencyMs, 'number', JSON.stringify({ key: trial.key, gapMs: trial.gapMs, press }));
+      assert.ok(press.inputLatencyMs >= 0);
+    }
+    assert.ok(trial.roundTrip.input.some(({ event, trusted }) => event === 'keydown' && trusted));
+    assert.ok(!Object.hasOwn(trial.roundTrip.afterSecondDwell.after, 'inputLatencyMs'));
+  }
+  const reordered = join(out, 'reordered.json');
+  result.trials.reverse();
+  await writeFile(reordered, JSON.stringify(result));
+  const diff = JSON.parse((await call('sense', 'diff', join(out, 'sweep.json'), reordered, '--metrics', '--json')).stdout);
+  assert.equal(diff.length, 12);
+  assert.ok(diff.every(({ before, after, delta }) => before === after && delta === 0));
+});
+
+test('live sweep leaves latency null when a press navigates or never reaches an animation frame', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (request, response) => {
+    const script = request.url === '/navigate'
+      ? 'addEventListener("keydown", () => { location.href = "/destination" })'
+      : 'window.requestAnimationFrame = () => 1;';
+    html(response, '<h1>Input surface</h1><script>' + script + '</script>');
+  });
+  for (const [route, destination] of [['navigate', 'destination'], ['no-frame', 'no-frame']]) {
+    const dir = join(out, route);
+    await call('sense', 'sweep', '--url', url + '/' + route, '--out', dir, '--keys', 'Enter', '--gap', '65', '--dwell', '0');
+    const { trials: [trial] } = await jsonAt(dir, 'sweep.json');
+    assert.equal(trial.roundTrip.first.state.url, url + '/' + destination);
+    assert.equal(trial.roundTrip.first.inputLatencyMs, null);
+    assert.equal(trial.roundTrip.second.inputLatencyMs, null);
+    assert.equal(trial.afterFirstDwell.before.inputLatencyMs, null);
+  }
 });

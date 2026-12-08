@@ -5,30 +5,31 @@ description: Work in living problem worlds and observe the finished surface over
 
 # Ghostship
 
-Read this short map at the start of a task. For a trivial one-step factual lookup, stop here and answer directly. For any problem, tension, feature, refinement, or design goal, start from the exact ask and the running artifact, and open the role file(s) that fit the work in front of you:
+Start from the exact ask and the running artifact. For a one-step lookup,
+answer directly. For work that needs exploration, open the roles that fit.
 
-- [Hand](skills/hand.md) owns intent, taste, and the living world across a
-  compound request.
-- [Maker](skills/maker.md) executes one coherent sub-world in a fresh context.
-- [Stranger](skills/stranger.md) independently tests the first ten minutes from
-  the user's side of the surface.
-- [Refine](skills/refine.md) improves a specific feature in an existing product.
-- [Dream](skills/dream.md) consolidates real outcomes offline, promoting proven
-  patterns into packs and pruning stale scaffolding.
-- [Interactive pack](skills/packs/interactive.md) covers live interactive
-  surfaces (desktop, TUI, mobile, browser): temporal strips, focus, clocks,
-  sound, and pacing.
+- [Hand](skills/hand.md) owns intent, taste, and the integrated experience.
+- [Maker](skills/maker.md) turns one coherent sub-world into a local commit.
+- [Stranger](skills/stranger.md) observes first use independently.
+- [Refine](skills/refine.md) improves a specific capability in place.
+- [Dream](skills/dream.md) consolidates outcomes offline and prunes guidance.
 
-Use the roles separately or together. Bring each role the original ask and the
-evidence it needs. Keep ongoing task notes outside target repositories under
-`~/.ghostship/worlds/<project>/<task>.md` (or `$GHOSTSHIP_HOME/worlds/...`)
-so target repos stay clean and parallel tasks never collide.
+Open optional packs when their techniques fit the problem:
+- [Interactive](skills/packs/interactive.md) checks motion, input, and timing.
+- [Gardening](skills/packs/gardening.md) replaces recurring workarounds.
+- [Verify](skills/packs/verify.md) maps and drives real user journeys.
+- [Formal](skills/packs/formal.md) explores state, invariants, and transitions.
 
-Run [ghostship sense](README.md#sense) against a running surface:
+Give each role the original ask and the evidence it needs. Keep ongoing notes
+outside the target repo under `~/.ghostship/worlds/<project>/<task>.md`
+(or `$GHOSTSHIP_HOME/worlds/...`).
 
-- `strip` captures a contact sheet, pixel movement, timing, and optional sound.
-- `sweep` records key round trips and what changes during a dwell.
-- `diff` compares snapshots by key path.
+[`ghostship sense`](README.md#sense) records observations:
+- `strip` captures temporal images, paint and frame timing, and optional sound.
+- `sweep` observes key presses, next-frame latency, and dwell.
+- `diff` compares snapshots or measures changes in recorded metrics.
+- `fuzz` exercises an isolated browser surface with a seeded sequence.
+- `statechart` shows reachable states and counterexamples from a model.
+- `slop` finds comment markers, suppressions, and timers near comments.
 
-Read those artifacts alongside the real experience. The instruments record
-facts. The Hand decides what those facts mean for the ask.
+Read the artifacts alongside the real experience. The Hand judges fit.

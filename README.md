@@ -1,17 +1,16 @@
 # Ghostship
 
 Ghostship is a skill pack for working in living problem worlds and a small CLI
-for observing a running browser surface.
+for observing real interactions, state transitions, and source comments.
 
-Start with [SKILL.md](SKILL.md). The Hand keeps the user's ask, emerging
-problems, and observations per task outside the target repository under
-`~/.ghostship/worlds/<project>/<task>.md` (or `$GHOSTSHIP_HOME`). Makers work
-from fresh context and leave atomic Git commits. A Stranger tries the first
-ten minutes independently. Use [Refine](skills/refine.md) for a focused change
-to an existing feature, [Dream](skills/dream.md) for offline consolidation and
-pruning, and optional packs under `skills/packs/` (such as
-[interactive.md](skills/packs/interactive.md)) only when the domain calls for
-them.
+Start with [SKILL.md](SKILL.md). The Hand keeps the user's ask and observations
+outside the target repository under `~/.ghostship/worlds/<project>/<task>.md`
+(or `$GHOSTSHIP_HOME`). Makers work from fresh context and leave atomic
+commits. A Stranger tries the surface independently. Open the optional
+[interactive](skills/packs/interactive.md), [gardening](skills/packs/gardening.md),
+[verify](skills/packs/verify.md), and [formal](skills/packs/formal.md) packs
+when their techniques fit the work. The last three adapt patterns from
+[Lauren Tan's talk](https://ai.engineer/code/2026/talks/lauren-tan) and [pstack](https://github.com/cursor/plugins/tree/main/pstack).
 
 ## Install
 
@@ -22,23 +21,18 @@ git clone https://github.com/EidzokuxS/ghostship.git
 node ghostship/cli.mjs install
 ```
 
-Ghostship registers with existing Codex, Claude, Agents, and T3 Antigravity hosts.
-Use `--dir <skills-dir>` for a custom location. Run `node ghostship/cli.mjs uninstall`
-with the same `--dir` if used to remove the registration.
-
-## Run locally
-
-Requires Node `22.13.0` or newer. From a checkout, use `node /path/to/ghostship/cli.mjs`
-where the examples say `ghostship`. `npm install -g .` also exposes the command.
+Ghostship registers with existing Codex, Claude, Agents, and T3 Antigravity
+hosts. Use `--dir <skills-dir>` for a custom location. Run
+`node ghostship/cli.mjs uninstall` with the same `--dir` to remove it.
+Use `node /path/to/ghostship/cli.mjs` anywhere the examples say `ghostship`,
+or run `npm install -g .` from the checkout.
 
 Browser commands use a separate installation of `playwright-core` or
-`playwright`. Point `--playwright` or `GHOSTSHIP_PLAYWRIGHT` at the package
-directory, its entry file, or the directory containing the packages.
-Otherwise Ghostship looks up from the current directory or `--cwd`.
-Browser command output and script paths are relative to that directory.
-The browser is headless Chrome when available, with bundled Chromium as a
-fallback, and virtualizes pointer lock by default so headless runs do not grab
-the host OS cursor. `sense diff` runs with Node alone.
+`playwright`. Set `--playwright` or `GHOSTSHIP_PLAYWRIGHT` to its package
+directory, entry file, or containing directory. Otherwise lookup starts
+at `--cwd` or the current directory. Browser output and setup script paths
+are relative to that directory. The instruments launch headless Chrome or
+bundled Chromium and virtualize pointer lock.
 
 ## Sense
 
@@ -49,19 +43,20 @@ ghostship sense strip --url http://localhost:3000 --out captures/entry \
   --frames 8 --interval 200 --viewport 1280x720 --fps-ms 1200 --wait-ms 800
 ```
 
-`sheet.png` labels the sequential frames with elapsed milliseconds.
-`sense.json` contains brightness per frame (0-255), the percentage of pixels
-that changed between frames, mean absolute luminance change as a percentage
-of the full range, and FPS and browser errors. `strobeRatio` is the share of
-pixels with repeated direction reversals in luminance steps above 24
-levels. It takes at least two reversals and at least a third of the available
-reversal positions. Steady samples can occur between those steps. Try a
-longer strip at a different interval when motion lines up with the current
-cadence.
+`sheet.png` labels frames with elapsed milliseconds. `sense.json` includes
+brightness, changed pixels, mean absolute luminance change, FPS, and browser
+errors. `strobeRatio` tracks pixels with at least two luminance reversals over
+24 levels and at least a third of the available reversal positions. Try a
+different capture interval when motion lines up with the current cadence.
 
-`--script <file>` runs an ESM `default` or `run(page, ctx)` function after the
-page loads and before the settle wait and capture. `ctx` contains `context`,
-`url`, and `out`. Export a function such as:
+`metrics` names the sampled document and records DOM content loaded, load,
+first paint, first contentful paint, long-task count, max and total duration,
+and available JS heap usage in MiB. Timings use milliseconds. An unavailable
+measurement is `null`. A supported long-task observer with an empty sample
+reports zero count, maximum, and total.
+
+`--script <file>` runs an ESM `default` or `run(page, ctx)` function after load
+and before the settle wait. `ctx` includes `context`, `url`, and `out`.
 
 ```js
 export async function run(page) {
@@ -69,10 +64,8 @@ export async function run(page) {
 }
 ```
 
-`--audio` adds WebAudio start times, context states, and a count of distinct
-recipes. Recipes describe the source and connected nodes at scheduling time.
-FPS comes from page animation-frame intervals before screenshots begin.
-`--fps-ms 0` omits that sample.
+`--audio` records WebAudio context states and distinct sound recipes.
+`--fps-ms 0` omits the animation-frame interval sample.
 
 ### Sweep
 
@@ -82,26 +75,103 @@ ghostship sense sweep --url http://localhost:3000 --out captures/keys \
   --snapshot-expr '({ clock: document.querySelector("time")?.textContent })'
 ```
 
-Each key and gap starts from a fresh page. The first and second presses
-are separated by the gap and the first snapshot. An additional fresh run
-holds the first-press state so its dwell does not delay the second press.
-`--setup-script` uses the strip script interface and runs for each fresh
-page. Use repeatable setup against your test environment. The default gap
-is 250 ms, or use `--gap` to supply a single value.
+Each key and gap starts from a fresh page. The default gap is 250 ms.
+Use `--gap` for one gap or `--gaps` to compare several. The dwell after the
+first press has a fresh run so it does not delay the second press.
+`--setup-script` uses the strip script interface for each run.
 
-`sweep.json` records snapshots, both dwell comparisons, page keydown,
-pointer-lock state and request outcomes, and browser errors. The default
-snapshot describes the document and its focus. A custom expression runs in
-the page and can return your visible clocks or counters as JSON.
+`sweep.json` contains snapshots, dwell comparisons, keydown and pointer-lock
+events, and browser errors. The default snapshot describes document and focus.
+Pass a JS expression to capture another observable state. For each press,
+`inputLatencyMs` measures trusted keydown to the next animation-frame callback
+in the page, or is `null` if navigation occurs or the frame has yet to run.
 
 ### Diff
 
 ```sh
 ghostship sense diff before.json after.json --ignore meta.capturedAt --json
+ghostship sense diff before/sweep.json after/sweep.json --metrics --json
 ```
 
-Changes are reported with paths such as `view.mode`, `items[0].name`, and
-`view["display name"]`. An ignored path also ignores descendants beneath it.
-Omit `--json` for one line per changed, added, or removed path.
+Without `--metrics`, each change has a path, kind, and relevant values.
+`--ignore` accepts comma-separated paths and ignores their descendants.
+Omit `--json` for one line per record. `--metrics` compares scalar observations
+from strips and per-press latency from sweeps. It aligns trials by key, gap,
+and press. Records contain `metric`, `before`, `after`, `delta`, and
+`deltaPct`. Missing values and percentages with a zero baseline are `null`.
 
-Use the evidence with the actual interaction and the user's ask.
+### Fuzz
+
+```sh
+ghostship sense fuzz --url http://localhost:3000 --out captures/explore \
+  --steps 30 --seed 1 --viewport 1280x720 --settle-ms 150 --stall-ms 4000 \
+  --max-frames 16 --allow-selector 'main' --invariant-expr 'document.title.length > 0'
+```
+
+Use a disposable test stand. Generated clicks and typing can change its data.
+The URL must be HTTP(S). The seeded driver chooses clicks, text entry, keys,
+scrolling, and same-origin history. `--allow-selector` limits click and type
+targets to matching elements and their descendants, and sends keys only when
+focus is there. Scroll and history remain page-level gestures. A seed repeats
+the choices when the available targets and page state repeat.
+
+Set `--setup-script <file>` to prepare the page using the strip interface.
+`--settle-ms` controls the post-action pause. `--stall-ms` is the minimum time
+a visible busy or progress indicator stays at the same value before it is
+recorded. An optional `--invariant-expr` records falsy values. Other
+observations include blank DOM, horizontal overflow, and new browser errors.
+
+`fuzz.json` contains every step, timings, outcomes, and anomalies. It also
+records blocked cross-origin navigations, dismissed dialogs, and closed
+popups. These controls apply to navigation and browser UI. The test surface
+still makes its own ordinary network requests. `sheet.png` keeps step 0,
+the final step, and as many anomaly frames as fit under `--max-frames`
+(minimum 2).
+
+### Statechart
+
+```sh
+ghostship sense statechart flow.json --out captures/flow --max-states 5000 --diagram-states 40 --json
+ghostship sense statechart Flow.tla --config Flow.cfg --tlc path/to/tla2tools.jar --out captures/tlc
+```
+
+`statechart.mmd` is a Mermaid diagram. `statechart.json` records the reachable
+graph and evidence. `--json` also prints the result. `--diagram-states` caps
+the display and prioritizes counterexample paths. The diagram annotates omitted
+nodes and edges.
+
+A `.json` model lists `initial`, `transitions` (`{ from, action, to }`), and
+optional `terminals` and `invariants`. An invariant takes the form
+`{ "name": "cannot exceed limit", "forbiddenStates": ["over limit"] }`.
+Alternatively, export `initial`, `step(state)` returning `{ action, state }`
+entries, and optional `isTerminal(state)`, named `invariants` predicates, and
+`describe(state)` from an `.mjs` model. States are finite JSON trees.
+Exploration visits up to `--max-states` distinct states, records non-terminal
+deadlocks, and gives a shortest counterexample for each violated invariant.
+
+A `.tla` model uses the TLC executable or JAR from `--tlc`, `GHOSTSHIP_TLC`,
+or `tlc` on `PATH`. Use a native executable or JAR on Windows. The JAR
+requires `java` on `PATH`. `--config` selects a config; TLC otherwise uses
+the matching `.cfg`. TLC keeps `tlc.dot` and `tlc-meta` in the output directory.
+Its output and ordered trace are retained when a diagram is unavailable.
+`--max-states` applies to the JSON and module models.
+
+### Slop
+
+```sh
+ghostship sense slop path/to/source --json
+ghostship sense slop . --diff main...HEAD --include-generated
+```
+
+Scan for marker comments, suppression comments, and timer calls with nearby
+comments. Each hit includes a file, line, category, token, and snippet.
+The scan recognizes C-style, Python, shell, YAML, and HTML comment syntax.
+`--include-generated` includes generated paths and lines longer than 1000
+characters. Git metadata and binary bytes are excluded.
+
+`--diff <range>` reports hits on new-side hunk lines. `A..B` compares the
+two revisions; `A...B` uses the merge base for the left side. Both read entire
+files at `B`, including files renamed with spaces, so earlier comment context
+is available. A single ref compares with the current working tree.
+The default path is the current directory. Use `--json` for hits and counts.
+Read the snippets in context before changing the owning code.

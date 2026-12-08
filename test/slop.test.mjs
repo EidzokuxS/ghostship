@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { readDiff, scanSource } from '../lib/slop.mjs';
+import { runCli, scratch } from './browser-fixture.mjs';
+
+const shape = (hits) => hits.map(({ line, category, token }) => [line, category, token]);
+const marker = 'marker_comment', suppression = 'suppression_comment', timer = 'timer_with_comment';
+
+test('slop lexes C and JS comments while stepping over strings, regular expressions and template text', () => {
+  const template = String.fromCharCode(96);
+  const source = [
+    'const url = "http://host/TODO";',
+    'const text = "setTimeout"; // ordinary notes',
+    'const regexp = /[//]TODO/; const clean = \'// FIXME\';',
+    'if (true) /[//]HACK/.test(url);',
+    'const nested = ' + template + '/* HACK */ $' + '{' + template + '// TODO' + template + '}',
+    '$' + '{value /* FIXME */}' + template + ';',
+    '// TODO and FIXME',
+    '/* eslint-disable-next-line no-console */',
+    'window.setTimeout(() => work(), 100); // allow extra time',
+    'const noTimer = "setInterval(() => 0)"; // textual example',
+    'setInterval(callback, 50);',
+    '',
+    'setInterval(callback, 50);',
+    '// @ts-ignore',
+    'declare const x: string;',
+    'requestIdleCallback(run); // timing note',
+  ].join('\n');
+  assert.deepEqual(shape(scanSource('fixture.ts', source)), [
+    [6, marker, 'FIXME'], [7, marker, 'TODO'], [7, marker, 'FIXME'],
+    [8, suppression, 'eslint-disable-next-line'], [9, timer, 'setTimeout'],
+    [11, timer, 'setInterval'], [14, suppression, '@ts-ignore'], [16, timer, 'requestIdleCallback'],
+  ]);
+  assert.deepEqual(shape(scanSource('fixture.c', 'char *s = "/* HACK */";\n/* TODO\n * NOLINTNEXTLINE\n */')),
+    [[2, marker, 'TODO'], [3, suppression, 'NOLINTNEXTLINE']]);
+  assert.deepEqual(shape(scanSource('fixture.cpp', 'auto s = R"sample(" /* TODO */)sample"; // FIXME')),
+    [[1, marker, 'FIXME']]);
+});
+
+test('slop tracks Python triple strings, shell heredocs and YAML scalars, and HTML comment syntax', () => {
+  assert.deepEqual(shape(scanSource('one.py', [
+    'text = """',
+    '# TODO in data',
+    '""" # FIXME',
+    'data = "foo#XXX" # type: ignore',
+    'noqa = 1  # noqa: E123',
+  ].join('\n'))), [[3, marker, 'FIXME'], [4, suppression, 'type: ignore'], [5, suppression, 'noqa']]);
+  assert.deepEqual(shape(scanSource('two.sh', [
+    'printf "%s" "a # FIXME"; # shellcheck disable=SC0000',
+    'cat <<-\'TEXT\'',
+    '\t# TODO embedded data',
+    '\tTEXT',
+    'echo https://host/#TODO \\#HACK; # XXX',
+  ].join('\n'))), [[1, suppression, 'shellcheck disable'], [5, marker, 'XXX']]);
+  assert.deepEqual(shape(scanSource('three.yml', [
+    'a: "https://host/#TODO" # workaround',
+    'b: | # TODO',
+    '  # FIXMe in scalar',
+    'c: it\'s a value # FIXME',
+    "d: 'it''s a # TODO in data' # HACK",
+  ].join('\n'))), [[1, marker, 'workaround'], [2, marker, 'TODO'], [4, marker, 'FIXME'], [5, marker, 'HACK']]);
+  assert.deepEqual(shape(scanSource('four.html', [
+    '<div title="<!-- TODO -->">TODO</div>',
+    '<!-- multi',
+    'line HACK -->',
+    '<script>const text = "<!-- TODO -->";</script><!-- FIXME -->',
+    '<textarea><!-- TODO literal --></textarea>',
+    '<![CDATA[<!-- TODO literal -->]]>',
+  ].join('\n'))), [[3, marker, 'HACK'], [4, marker, 'FIXME']]);
+});
+
+test('slop CLI skips generated paths, long lines, repository metadata and binary bytes with explicit opt-in', async (t) => {
+  const dir = await scratch(t);
+  for (const folder of ['.git', 'node_modules', 'dist', 'build', 'coverage']) {
+    await mkdir(join(dir, folder));
+    await writeFile(join(dir, folder, 'notes.js'), '// TODO\n');
+  }
+  for (const file of ['output.min.js', 'script.bundle.js', 'source.js.map']) await writeFile(join(dir, file), '// FIXME\n');
+  await writeFile(join(dir, 'binary.ts'), Buffer.from('// TODO\0\n'));
+  await writeFile(join(dir, 'only.js'), '// HACK\n//' + ' '.repeat(1000) + 'TODO\n');
+  const args = ['sense', 'slop', dir];
+  const ordinary = JSON.parse((await runCli(...args, '--json')).stdout);
+  assert.deepEqual(ordinary, { hits: [{ file: 'only.js', line: 1, category: marker, token: 'HACK', snippet: '// HACK' }],
+    summary: { marker_comment: 1, suppression_comment: 0, timer_with_comment: 0 } });
+  const generated = JSON.parse((await runCli(...args, '--include-generated', '--json')).stdout);
+  assert.equal(generated.summary.marker_comment, 9);
+  assert.ok(generated.hits.some(({ file, line }) => file === 'only.js' && line === 2));
+  assert.ok(generated.hits.every(({ file }) => !file.includes('.git') && file !== 'binary.ts'));
+  assert.match((await runCli(...args)).stdout, /^only\.js:1 marker_comment HACK {2}\/\/ HACK\r?\n/);
+});
+
+test('slop raw Git metadata keeps filenames with spaces and parses singleton, zero and multiple-line hunks', () => {
+  const raw = ':100644 100644 a b R082\0before entry.ts\0after entry.ts\0\0' +
+    'diff --git a/before entry.ts b/after entry.ts\n@@ -8 +9 @@\n-old\n+new\n\\ No newline at end of file\n' +
+    '@@ -12,2 +10,0 @@\n-deleted\n-deleted\n@@ -23,0 +21,2 @@\n+one\n+two\n';
+  assert.deepEqual(readDiff(raw), [{ file: 'after entry.ts', regular: true, ranges: [[9, 1], [10, 0], [21, 2]] }]);
+  const typeChange = ':120000 100644 a b T\0changed.js\0\0' +
+    'diff --git a/changed.js b/changed.js\n@@ -1 +0,0 @@\n-target\n' +
+    'diff --git a/changed.js b/changed.js\n@@ -0,0 +1 @@\n+// TODO\n';
+  assert.deepEqual(readDiff(typeChange), [{ file: 'changed.js', regular: true, ranges: [[0, 0], [1, 1]] }]);
+});
+
+test('slop CLI scans right-ref rename content across multiline comment boundaries and ignores deleted or dirty lines', async (t) => {
+  const dir = await scratch(t);
+  const git = (...args) => promisify(execFile)('git', args, { cwd: dir, windowsHide: true });
+  const commit = (name) => git('-c', 'user.name=Ghostship Fixture', '-c', 'user.email=ghostship@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', name);
+  const cleanLines = Array.from({ length: 14 }, (_, offset) => 'const item' + offset + ' = ' + offset + ';');
+  const before = ['/* existing lexical context', ' * untouched', ' * replace here', ' */',
+    '// TODO removed completely', ...cleanLines, '// note']; // no trailing newline
+  await git('init', '-q');
+  await writeFile(join(dir, 'old name.ts'), before.join('\n'));
+  await writeFile(join(dir, 'neighbor.js'), '// TODO removed completely\n');
+  await git('add', '--all');
+  await commit('before');
+  await rename(join(dir, 'old name.ts'), join(dir, 'new name.ts'));
+  const after = [...before];
+  after[2] = ' * FIXME at the right revision';
+  after.splice(4, 1);
+  after[after.length - 1] = '// TODO at EOF';
+  await writeFile(join(dir, 'new name.ts'), after.join('\n'));
+  await writeFile(join(dir, 'neighbor.js'), '');
+  await git('add', '--all');
+  await commit('after');
+  const { stdout } = await git('diff', '--name-status', '-M', 'HEAD~1..HEAD');
+  assert.match(stdout, /R\d+\told name\.ts\tnew name\.ts/);
+  await writeFile(join(dir, 'new name.ts'), 'const text = "// HACK";\n// XXX working file only\n');
+  const run = async (range, path = dir) => JSON.parse((await runCli('sense', 'slop', path, '--diff', range, '--json')).stdout);
+  const diff = await run('HEAD~1..HEAD');
+  assert.deepEqual(diff.hits.map(({ file, line, token }) => [file, line, token]),
+    [['new name.ts', 3, 'FIXME'], ['new name.ts', after.length, 'TODO']]);
+  assert.deepEqual((await run('HEAD~1...HEAD', join(dir, 'new name.ts'))).hits, diff.hits);
+  assert.deepEqual((await run('HEAD')).hits.map(({ line, token }) => [line, token]), [[2, 'XXX']]);
+});

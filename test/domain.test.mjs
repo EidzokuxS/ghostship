@@ -20,6 +20,20 @@ test('the shipped instructions and code use domain-agnostic language and ordinar
     assert.doesNotMatch(contents, words, name);
     assert.doesNotMatch(contents, /[\u2013\u2014]/u, name);
   }
+  for (const name of ['AGENTS.md', ...await files('test')]) {
+    assert.doesNotMatch(await readFile(new URL(name, root), 'utf8'), /[\u2013\u2014]/u, name);
+  }
+});
+
+test('Dream line caps hold for the index (40), roles (120) and packs (60)', async (t) => {
+  const markdown = ['SKILL.md', ...(await files('skills')).filter((name) => name.endsWith('.md'))];
+  for (const name of markdown) {
+    const cap = name === 'SKILL.md' ? 40 : name.startsWith('skills/packs/') ? 60 : 120;
+    const content = await readFile(new URL(name, root), 'utf8');
+    const count = content.replace(/\r?\n$/, '').split(/\r?\n/).length;
+    assert.ok(count <= cap, name + ' has ' + count + ' lines (maximum ' + cap + ')');
+    t.diagnostic(name + ' ' + count + '/' + cap);
+  }
 });
 
 test('the npm package has no runtime dependencies', async () => {

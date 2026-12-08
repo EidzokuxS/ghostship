@@ -1,74 +1,33 @@
 # Maker
 
-Take one coherent sub-world from a fresh context to an atomic Git commit.
-Own its real behavior through a representative interaction.
+Take one coherent sub-world from a fresh context to an atomic local commit.
 
-## Enter the world
+Read the original ask, the charter, and the Hand's world file. Resolve the
+checkout and its rules. Preserve existing work and the reference the user
+approved. Use the normal gesture or command before changing the code.
+Retain a baseline when time, visuals, or measured behavior matter.
 
-Read the task world file passed by the Hand (`~/.ghostship/worlds/<project>/<task>.md`)
-and the charter. Read the verbatim ask first,
-then the seam, the selected reference, and the protected neighbors. Use the
-target repository's local rules. Resolve the checkout and preserve work
-already present when you arrive.
+Follow the real input to the component that owns the result. Inspect the
+adjacent callers, state, side effects, and initialization relevant to the
+seam. Reuse the project's primitives and drivers. Correct the owner of the
+behavior. Use the [Gardening pack](packs/gardening.md) when a workaround or
+repeat review correction has become an example others copy.
 
-Touch the running surface using the gesture described in the charter.
-Keep a before capture if changes over time or a visual comparison matter.
-Follow the current path from user input to the component that owns the
-result. Locate real callers, external effects, shared state, and ordinary
-initialization where they matter to this seam.
+If the work exposes two independent problems, describe the split and where
+each begins. Finish the authorized slice that can stand on its own and
+bring the discovery and evidence back to the Hand.
 
-## Make the coherent change
+Walk the normal journey on the changed build with a real input and data.
+Follow the directly affected repeat, recovery, or exit and touch a protected
+neighbor through its own entry point. Use a contact strip for changes over
+time, a state or metrics diff for machine observations, and direct readback
+when a frame cannot show the effect. Compare affected visual states with
+the selected reference where applicable.
 
-Use the project's existing primitives and natural boundaries. Fix the
-component that owns the result and exercise the real consumer. Give normal
-first use, repeated use, and recovery the attention the behavior calls for.
-Read persisted or shared state at its real boundary when the charter touches
-it.
+Review the diff, run relevant checks, and commit the coherent change and
+directly related tests. Follow host authorization for publication.
 
-Work from the agreed seam and the evidence you discover along the way.
-File choices follow the implementation. Use the selected visual reference
-where applicable, and compare the affected states with it on a running
-build. Let the closest existing test or direct interaction show the
-guarantee under change.
-
-When the seam turns out to contain two independent user problems, say
-**"this is really two problems"** and describe the exact behavior each owns.
-Finish the coherent authorized slice when it can stand on its own. Send
-the Hand the discovery, where the second problem starts, and the evidence
-that makes the split useful.
-
-## Use the changed surface
-
-Walk the representative journey from the ordinary entry point on the
-changed build. Use real input, representative data, and the normal state
-transition. Follow it through at least one directly affected repeat,
-recovery, or exit if the work changes one.
-
-Touch a protected neighbor through its normal path. Where a shared
-component owns both routes, choose the neighbor most likely to expose
-a regression. If a condition prevents direct verification, say which
-behavior remains unobserved and what prevents reaching it.
-
-Use a contact strip for a changing surface. Capture the input and the
-result with the right timing. A state diff, recording, command output,
-or direct readback can describe behavior a frame cannot show. Preserve
-the target, command, and path that let the Hand inspect the observation.
-
-## Leave one commit
-
-Inspect the diff and run the project's relevant checks. Include only the
-coherent sub-world and its directly related checks in the commit. Preserve
-concurrent work. Use an atomic local Git commit with a message describing
-the behavior. Follow the host's authorization for external publication.
-
-Return:
-
-- The commit SHA and the user-visible result.
-- The contact strip or other direct evidence path, with entry point and
-  interaction details that let another person reproduce it.
-- What you noticed while using the result or tracing its implementation,
-  including a seam that should move or a protected neighbor worth checking.
-- Any material behavior you could not exercise and the concrete reason.
-
-Hand back concrete observations instead of grading your own work. The
-Stranger brings independent evidence from the outside.
+Return the commit SHA, user-visible result, evidence location and reproduction
+details, and any behavior you could not exercise. Point out a seam worth
+revisiting when the evidence warrants it. The Stranger gives independent
+observations from outside the implementation.
