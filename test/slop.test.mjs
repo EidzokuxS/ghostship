@@ -73,6 +73,47 @@ test('slop tracks Python triple strings, shell heredocs and YAML scalars, and HT
   ].join('\n'))), [[3, marker, 'HACK'], [4, marker, 'FIXME']]);
 });
 
+test('slop distinguishes JSX text, expression comments, postfix division and timer methods', () => {
+  const source = [
+    "const ui = <><p title=\"// TODO\">Don't report // FIXME here</p>",
+    '  <aside>{/* TODO in an expression */}<br /></aside></>;',
+    'const ratio = value++ / divisor; // FIXME after division',
+    'const other = value-- / divisor; // HACK after division',
+    'const clock = {',
+    '  setTimeout(callback, ms) { // this is a method',
+    '    return globalThis.setTimeout(callback, ms); // this is a call',
+    '  },',
+    '};',
+    '// TODO after the element',
+  ].join('\n');
+  for (const file of ['view.jsx', 'view.tsx']) {
+    assert.deepEqual(shape(scanSource(file, source)), [
+      [2, marker, 'TODO'], [3, marker, 'FIXME'], [4, marker, 'HACK'], [7, timer, 'setTimeout'], [10, marker, 'TODO'],
+    ]);
+  }
+  assert.deepEqual(shape(scanSource('generic.tsx', 'const identity = <T extends unknown>(x: T) => x;\n// TODO')),
+    [[2, marker, 'TODO']]);
+});
+
+test('slop exits YAML scalars, shell arithmetic and self-closing markup at their boundaries', () => {
+  assert.deepEqual(shape(scanSource('steps.yaml', [
+    'steps:', '  - run: |', '      # TODO in the scalar', '      echo ok',
+    '    # FIXME on a sibling', '    name: step', '  - run: >-2', '      # TODO in the scalar',
+    '    # HACK on a sibling', '    name: next', '  - |2', '    # TODO in a sequence scalar', '  # XXX outside',
+  ].join('\n'))), [[5, marker, 'FIXME'], [9, marker, 'HACK'], [13, marker, 'XXX']]);
+  assert.deepEqual(shape(scanSource('script.sh', [
+    'mask=$((1 << SHIFT + (2 << SHIFT)))',
+    '((x = 1 << SHIFT))',
+    '# TODO after arithmetic',
+    'cat <<TEXT', '# XXX heredoc body', 'TEXT', '# FIXME after heredoc',
+  ].join('\n'))), [[3, marker, 'TODO'], [7, marker, 'FIXME']]);
+  for (const file of ['entry.xml', 'entry.html']) {
+    assert.deepEqual(shape(scanSource(file, '<title data-note="a > b" />\n<!-- TODO after the title -->')),
+      [[2, marker, 'TODO']]);
+  }
+  assert.deepEqual(shape(scanSource('nested.xml', '<title><!-- TODO in XML --></title>')), [[1, marker, 'TODO']]);
+});
+
 test('slop CLI skips generated paths, long lines, repository metadata and binary bytes with explicit opt-in', async (t) => {
   const dir = await scratch(t);
   for (const folder of ['.git', 'node_modules', 'dist', 'build', 'coverage']) {
@@ -111,7 +152,7 @@ test('slop CLI scans right-ref rename content across multiline comment boundarie
     '-c', 'commit.gpgsign=false', 'commit', '-qm', name);
   const cleanLines = Array.from({ length: 14 }, (_, offset) => 'const item' + offset + ' = ' + offset + ';');
   const before = ['/* existing lexical context', ' * untouched', ' * replace here', ' */',
-    '// TODO removed completely', ...cleanLines, '// note']; // no trailing newline
+    '// TODO removed completely', '// FIXME unchanged', ...cleanLines, '// note']; // no trailing newline
   await git('init', '-q');
   await writeFile(join(dir, 'old name.ts'), before.join('\n'));
   await writeFile(join(dir, 'neighbor.js'), '// TODO removed completely\n');
@@ -135,4 +176,26 @@ test('slop CLI scans right-ref rename content across multiline comment boundarie
     [['new name.ts', 3, 'FIXME'], ['new name.ts', after.length, 'TODO']]);
   assert.deepEqual((await run('HEAD~1...HEAD', join(dir, 'new name.ts'))).hits, diff.hits);
   assert.deepEqual((await run('HEAD')).hits.map(({ line, token }) => [line, token]), [[2, 'XXX']]);
+});
+
+test('slop scans a literal historical path with no working directory and a large out-of-scope patch', async (t) => {
+  const dir = await scratch(t);
+  const git = (...args) => promisify(execFile)('git', args, { cwd: dir, windowsHide: true });
+  const commit = (name, ...flags) => git('-c', 'user.name=Ghostship Fixture', '-c', 'user.email=ghostship@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', name, ...flags);
+  await git('init', '-q');
+  await commit('before', '--allow-empty');
+  const folder = join(dir, 'retired', 'ui');
+  await mkdir(folder, { recursive: true });
+  const spec = join(folder, 'entry[1].js');
+  await writeFile(spec, '// TODO in the historical file\n');
+  await writeFile(join(dir, 'generated.bundle.js'), Buffer.alloc(65 * 1024 * 1024, 'x'));
+  await git('add', '--all');
+  await commit('after');
+  await git('rm', '-qr', 'retired');
+  for (const path of [spec, folder]) {
+    const result = JSON.parse((await runCli('sense', 'slop', path, '--diff', 'HEAD~1..HEAD', '--json')).stdout);
+    assert.deepEqual(result.hits.map(({ file, line, token }) => [file, line, token]),
+      [['retired/ui/entry[1].js', 1, 'TODO']]);
+  }
 });

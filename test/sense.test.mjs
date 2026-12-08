@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { createPixelMeter, diffMetrics, diffSnapshots, installExperienceProbe } from '../lib/sense.mjs';
-import { browserAvailable, html, jsonAt, scratch, serve } from './browser-fixture.mjs';
+import { browserAvailable, decodeSheets, html, jsonAt, scratch, serve } from './browser-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 const call = (...args) => promisify(execFile)(process.execPath, [cli, ...args]);
@@ -136,6 +136,25 @@ test('numeric diffs align key, gap and press and keep null and zero arithmetic e
   assert.ok(diffMetrics(before, after, { ignore: ['trials'] }).every(({ metric }) => metric.startsWith('metrics.')));
 });
 
+test('metric CLI compares repeated trials and respects the source JSON paths on either side', async (t) => {
+  const out = await scratch(t), left = join(out, 'left.json'), right = join(out, 'right.json');
+  const trial = (key, first) => ({ key, gapMs: 50, roundTrip: { first: { inputLatencyMs: first } } });
+  const capture = (trials) => JSON.stringify({ trials, metrics: { startup: { loadMs: 5 } } });
+  await writeFile(left, capture([trial('Escape', 1), trial('Tab', 2), trial('Escape', 3)]));
+  await writeFile(right, capture([trial('Escape', 1), trial('Escape', 8), trial('Tab', 2)]));
+  const run = async (...flags) => JSON.parse((await call('sense', 'diff', left, right, '--metrics', '--json', ...flags)).stdout);
+  const first = 'trials["Escape"][50].first.inputLatencyMs';
+  const repeat = 'trials["Escape"][50][2].first.inputLatencyMs';
+  const all = await run();
+  assert.equal(all.find(({ metric }) => metric === first).delta, 0);
+  assert.equal(all.find(({ metric }) => metric === repeat).delta, 5);
+  const ignored = await run('--ignore', 'trials[1].roundTrip.first,metrics.startup');
+  assert.ok(!ignored.some(({ metric }) =>
+    metric === repeat || metric === 'trials["Tab"][50].first.inputLatencyMs' || metric.startsWith('metrics.startup')));
+  assert.ok(ignored.some(({ metric }) => metric === first));
+  assert.ok(ignored.some(({ metric }) => metric === 'trials["Escape"][50][2].second.inputLatencyMs'));
+});
+
 test('live strip captures early long tasks, navigation, paint and heap metrics through the CLI', async (t) => {
   if (!await browserAvailable(t)) return;
   const out = await scratch(t);
@@ -162,7 +181,9 @@ test('live sweep measures each trusted press and its reordered trials diff by ke
   if (!await browserAvailable(t)) return;
   const out = await scratch(t);
   const url = await serve(t, (_, response) => html(response,
-    '<label>First <input autofocus></label><label>Second <input></label><label>Third <input></label>'));
+    '<label>First <input autofocus></label><label>Second <input></label><label>Third <input></label>' +
+    '<script>window.addEventListener("keydown", (event) => {' +
+    'if (event.key === "Escape") event.stopPropagation(); }, true);</script>'));
   await call('sense', 'sweep', '--url', url, '--out', out, '--keys', 'Escape,Tab', '--gaps', '50,70', '--dwell', '15',
     '--snapshot-expr', '(async () => { await new Promise(requestAnimationFrame); return document.activeElement?.outerHTML })()');
   const result = await jsonAt(out, 'sweep.json');
@@ -180,6 +201,45 @@ test('live sweep measures each trusted press and its reordered trials diff by ke
   const diff = JSON.parse((await call('sense', 'diff', join(out, 'sweep.json'), reordered, '--metrics', '--json')).stdout);
   assert.equal(diff.length, 12);
   assert.ok(diff.every(({ before, after, delta }) => before === after && delta === 0));
+});
+
+test('live sweep dispatches the press when its focused iframe detaches during the clock read', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (request, response) => {
+    if (request.url === '/frame') {
+      html(response, '<input><script>window.__ghostshipReadInput = () => {' +
+        'parent.document.querySelector("iframe").remove(); return new Promise(() => {}); };</script>');
+    } else {
+      html(response, '<iframe id="field" src="/frame" onload="this.contentDocument.querySelector(\'input\').focus()"></iframe>' +
+        '<script>window.addEventListener("keydown", () => { document.body.dataset.pressed = "yes" }, true);</script>');
+    }
+  });
+  await call('sense', 'sweep', '--url', url, '--out', out, '--keys', 'Escape', '--gap', '65', '--dwell', '0',
+    '--snapshot-expr', '({ active: document.activeElement.id, pressed: document.body.dataset.pressed })');
+  const { trials: [trial] } = await jsonAt(out, 'sweep.json');
+  assert.equal(trial.roundTrip.before.state.active, 'field');
+  assert.deepEqual(trial.roundTrip.first.state, { active: '', pressed: 'yes' });
+  assert.equal(trial.roundTrip.first.inputLatencyMs, null);
+  assert.equal(trial.afterFirstDwell.before.inputLatencyMs, null);
+  assert.ok(trial.roundTrip.input.some(({ event, trusted }) => event === 'keydown' && trusted));
+});
+
+test('live strip keeps captured frames when a navigation destroys the metrics context', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (request, response) => html(response, request.url === '/after'
+    ? '<h1>Destination</h1>'
+    : '<h1>Recorded frame</h1><script>window.__ghostshipExperience = () => {' +
+      'location.replace("/after"); return new Promise(() => {}); };</script>'));
+  await call('sense', 'strip', '--url', url, '--out', out, '--frames', '2', '--fps-ms', '0', '--wait-ms', '0',
+    '--viewport', '320x180');
+  const result = await jsonAt(out, 'sense.json');
+  assert.equal(result.frameTimesMs.length, 2);
+  assert.equal(result.metrics.documentUrl, null);
+  assert.ok(Object.values(result.metrics.startup).every((value) => value === null));
+  assert.ok(result.errors.some(({ type, message }) => type === 'metrics' && /context.*destroyed/i.test(message)));
+  assert.deepEqual(await decodeSheets([out]), [[640, 204]]);
 });
 
 test('live sweep leaves latency null when a press navigates or never reaches an animation frame', async (t) => {

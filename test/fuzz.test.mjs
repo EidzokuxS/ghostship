@@ -25,7 +25,8 @@ test('live fuzz decodes 0-anomaly and capped 17-anomaly sheets and repeats the s
     '<input id="text" type="text"></section></main>'));
   const args = ['--steps', '17', '--settle-ms', '0', '--seed', '79', '--allow-selector', '#allowed'];
   await run(url, clean, ...args);
-  await run(url, noisy, ...args, '--invariant-expr', 'false');
+  await run(url, noisy, ...args, '--invariant-expr',
+    'Promise.resolve((window.sample = 1 - (window.sample ?? 0)) ? false : { ok: false })');
   const [quiet, stress] = await Promise.all([jsonAt(clean, 'fuzz.json'), jsonAt(noisy, 'fuzz.json')]);
   const labels = ({ frames }) => frames.map(({ step }) => step);
   const choices = ({ events }) => events.map(({ action, arg, locator }) => ({ action, arg, locator }));
@@ -50,6 +51,8 @@ test('live fuzz dismisses dialogs, closes popups and stops direct and redirected
   const url = await serve(t, (request, response) => {
     if (request.url === '/redirect') {
       response.writeHead(302, { Location: '/intermediate' }).end();
+    } else if (request.url === '/entry') {
+      response.writeHead(302, { Location: outside + '/entry' }).end();
     } else if (request.url === '/intermediate') {
       intermediate++;
       response.writeHead(302, { Location: outside + '/redirected' }).end();
@@ -81,6 +84,11 @@ test('live fuzz dismisses dialogs, closes popups and stops direct and redirected
     assert.deepEqual(evidence.errors, []);
     assert.deepEqual(evidence.events[0].anomalies, []);
   }
+  const entry = join(base, 'entry');
+  await assert.rejects(run(url + '/entry', entry), { code: 1 });
+  const failed = await jsonAt(entry, 'fuzz.json');
+  assert.deepEqual(failed.blockedNavigations, [{ step: 0, url: outside + '/entry', from: url + '/entry' }]);
+  assert.deepEqual(failed.events, []);
   assert.equal(intermediate, 1);
   assert.deepEqual(requests, []);
 });
@@ -93,10 +101,13 @@ test('live fuzz observes stalled indicators, progression, replacement, layout an
     if (request.url === '/broken') { request.socket.destroy(); return; }
     html(response, icon + '<main style="width: 900px"><p aria-busy="true" id="stuck">Waiting</p>' +
       '<p role="progressbar" id="progress" aria-valuenow="0">Loading</p>' +
+      '<progress id="native-stuck" value="2" max="9"></progress><progress id="indeterminate"></progress>' +
+      '<progress role="progressbar" id="native-moving" value="0" max="100"></progress>' +
       '<p aria-busy="true" id="replaced">Replacing</p><p aria-busy="true" hidden id="hidden">Hidden</p></main>' +
       '<script>console.error("observed console"); fetch("/missing"); fetch("/broken").catch(() => {});' +
       'setTimeout(() => { throw Error("observed page error") }, 33);' +
       'setInterval(() => { progress.setAttribute("aria-valuenow", Number(progress.getAttribute("aria-valuenow")) + 1);' +
+      'document.querySelector("#native-moving").value++;' +
       'replaced.replaceWith(replaced.cloneNode(true)) }, 25);</script>');
   });
   await run(url, out, '--steps', '3', '--settle-ms', '160', '--stall-ms', '120', '--allow-selector', '#none');
@@ -104,10 +115,12 @@ test('live fuzz observes stalled indicators, progression, replacement, layout an
   const anomalies = result.events.flatMap(({ anomalies }) => anomalies);
   const stalls = anomalies.filter(({ kind }) => kind === 'persistent_indicator');
   assert.ok(stalls.length > 0);
-  for (const { locator, visibleMs, valueChanged } of stalls) {
-    assert.equal(locator, '#stuck');
+  assert.deepEqual([...new Set(stalls.map(({ locator }) => locator))].sort(), ['#indeterminate', '#native-stuck', '#stuck']);
+  for (const { locator, visibleMs, valueChanged, value, max } of stalls) {
     assert.ok(visibleMs >= 120);
     assert.equal(valueChanged, false);
+    if (locator === '#native-stuck') assert.deepEqual({ value, max }, { value: 2, max: 9 });
+    if (locator === '#indeterminate') assert.deepEqual({ value, max }, { value: null, max: 1 });
   }
   assert.ok(anomalies.some(({ kind, scrollWidth, innerWidth }) => kind === 'horizontal_overflow' && scrollWidth > innerWidth + 2));
   for (const type of ['console', 'page', 'http', 'network']) {
@@ -121,11 +134,49 @@ test('live fuzz records a blank document through the CLI', async (t) => {
   const out = await scratch(t);
   const url = await serve(t, (_, response) => html(response, icon + '<div id="empty"></div>'));
   await run(url, out, '--steps', '1', '--settle-ms', '0', '--max-frames', '2',
-    '--invariant-expr', 'document.querySelector("#missing").value');
+    '--invariant-expr', 'Promise.reject(new Error("rejected invariant"))');
   const result = await jsonAt(out, 'fuzz.json');
   assert.ok(result.events[0].anomalies.some(({ kind }) => kind === 'blank_dom'));
-  assert.ok(result.events[0].anomalies.some(({ kind }) => kind === 'invariant_error'));
+  assert.ok(result.events[0].anomalies.some(({ kind, message }) =>
+    kind === 'invariant_error' && message.includes('rejected invariant')));
   assert.deepEqual(result.frames.map(({ step }) => step), [0, 1]);
+});
+
+test('live fuzz keeps scoped clicks inside the selected region after a control moves', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, icon +
+    '<section id="allowed"><button id="control" style="pointer-events: none">Move</button></section>' +
+    '<section id="outside"></section><script>' +
+    'const read = window.__ghostshipFuzz.targets;' +
+    'window.__ghostshipFuzz.targets = (...args) => {' +
+    '  const targets = read(...args); setTimeout(() => { outside.append(control); control.style.pointerEvents = "auto" }, 80);' +
+    '  return targets;' +
+    '}; control.onclick = () => { document.body.dataset.clicked = "yes" };</script>'));
+  await run(url, out, '--steps', '1', '--seed', '4', '--settle-ms', '80', '--allow-selector', '#allowed',
+    '--invariant-expr', 'control.parentElement === outside && !document.body.dataset.clicked');
+  const { events: [event] } = await jsonAt(out, 'fuzz.json');
+  assert.equal(event.locator, '#control');
+  assert.ok(['action_error', 'out_of_scope_input'].includes(event.outcome.kind), JSON.stringify(event));
+  assert.ok(!event.anomalies.some(({ kind }) => kind.startsWith('invariant_')), JSON.stringify(event));
+});
+
+test('live fuzz writes prior events and frames when the renderer stops responding after a click', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, icon +
+    '<button id="trigger">Start work</button><script>trigger.onclick = () => setTimeout(() => {' +
+    '  const end = performance.now() + 20000; while (performance.now() < end) {}' +
+    '}, 30);</script>'));
+  await run(url, out, '--steps', '3', '--seed', '5', '--settle-ms', '120',
+    '--allow-selector', '#trigger', '--invariant-expr', 'false');
+  const evidence = await jsonAt(out, 'fuzz.json');
+  assert.equal(evidence.interrupted.kind, 'unresponsive_renderer');
+  assert.equal(evidence.interrupted.phase, 'DOM probe');
+  assert.deepEqual(evidence.events.map(({ step, action }) => [step, action]), [[1, 'forward'], [2, 'click']]);
+  assert.ok(evidence.events[1].anomalies.some(({ kind }) => kind === 'unresponsive_renderer'));
+  assert.deepEqual(evidence.frames.map(({ step }) => step), [0, 1]);
+  assert.deepEqual(await decodeSheets([out]), [[640, 204]]);
 });
 
 test('live fuzz dismisses beforeunload and walks only same-origin history', async (t) => {

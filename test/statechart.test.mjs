@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { canonicalState, exploreModel } from '../lib/statechart.mjs';
+import { canonicalState, exploreModel, renderMermaid } from '../lib/statechart.mjs';
 import { collectTlcGraph, parseTlcDot, parseTlcTrace, tlcCommand, tlcStatus } from '../lib/tlc.mjs';
 import { jsonAt, runCli, scratch } from './browser-fixture.mjs';
 
@@ -53,6 +53,50 @@ test('BFS checks the initial state before step and distinguishes exact limits, t
   const terminal = await exploreModel({ initial: 'done', step: () => [], isTerminal: () => true }, 1);
   assert.deepEqual(terminal.deadlocks, []);
   assert.equal(terminal.truncated, false);
+});
+
+test('model exploration keeps signed zero distinct in predicates, transitions and witnesses', async () => {
+  const initial = Object.freeze({ zeros: Object.freeze([-0]) });
+  const negative = (state) => Object.is(state.zeros[0], -0);
+  const result = await exploreModel({
+    initial,
+    describe: (state) => negative(state) ? 'negative zero' : 'positive zero',
+    isTerminal: (state) => !negative(state),
+    invariants: { positive: (state) => !negative(state) },
+    step: (state) => negative(state) ? [{ action: 'normalize', state: { zeros: [0] } }] : [],
+  }, 2);
+  assert.deepEqual(result.nodes.map(({ label, terminal }) => [label, terminal]), [
+    ['negative zero', false], ['positive zero', true],
+  ]);
+  assert.deepEqual(result.edges, [{ from: 's0', to: 's1', action: 'normalize' }]);
+  assert.deepEqual(result.counterexamples[0].path.map(({ state }) => negative(state)), [true]);
+  assert.ok(negative(initial));
+  assert.notEqual(canonicalState(initial), canonicalState({ zeros: [0] }));
+});
+
+test('statechart CLI rejects direct and aliased spec or config collisions before writing artifacts', async (t) => {
+  const dir = await scratch(t), input = join(dir, 'input'), alias = join(dir, 'alias');
+  await mkdir(input);
+  await symlink(input, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const run = (spec, out, ...args) => runCli('sense', 'statechart', spec, '--out', out, ...args);
+  const model = join(input, 'statechart.json'), bytes = Buffer.from('{"initial":0,"transitions":[]}\r\n');
+  await writeFile(model, bytes);
+  for (const out of [input, alias]) {
+    await assert.rejects(run(model, out), /Output path .*statechart\.json conflicts with input/);
+    assert.deepEqual(await readFile(model), bytes);
+    assert.deepEqual(await readdir(out), ['statechart.json']);
+  }
+  const tla = join(dir, 'Model.tla');
+  for (const name of ['statechart.mmd', 'tlc.dot']) {
+    const configDir = join(input, name + '-config');
+    await mkdir(configDir);
+    const config = join(alias, name + '-config', name), text = 'INIT Init\r\nNEXT Next\r\n';
+    await writeFile(config, text);
+    await assert.rejects(run(tla, configDir, '--config', config),
+      (error) => error.code === 1 && error.stderr.includes('conflicts with input') && error.stderr.includes(name));
+    assert.equal(await readFile(config, 'utf8'), text);
+    assert.deepEqual(await readdir(configDir), [name]);
+  }
 });
 
 test('module CLI shows shortest witness first under the state cap, sanitizes labels and writes atomic artifacts', async (t) => {
@@ -156,6 +200,17 @@ test('TLC diagram fallback leaves malformed DOT and an ordered trace available',
   assert.equal(await readFile(dot, 'utf8'), malformed);
 });
 
+test('TLC graph orders parallel witness edges by the exact traced action', async (t) => {
+  const dot = join(await scratch(t), 'tlc.dot');
+  await writeFile(dot, 'digraph { a [label="x = 0", style=filled]; b [label="x = 1"];' +
+    'a -> b [label="AdvanceSlow"]; a -> b [label="Advance"]; }');
+  const trace = parseTlcTrace('State 1: <Initial predicate>\nx = 0\n\n' +
+    'State 2: <Advance line 8, col 1 to line 8, col 20 of module Model>\nx = 1\n');
+  const { graph, paths } = await collectTlcGraph(dot, trace);
+  assert.deepEqual(paths[0].map(({ action }) => action), ['<Initial predicate>', 'Advance']);
+  assert.match(renderMermaid(graph, paths, 2), /s0 --> s1 : Advance\n    s0 --> s1 : AdvanceSlow/);
+});
+
 test('live TLC CLI writes DOT and metadata outside the spec directory and extracts a real counterexample', async (t) => {
   if (!process.env.GHOSTSHIP_TLC) { t.skip('Set GHOSTSHIP_TLC to run the optional TLC integration.'); return; }
   const base = await scratch(t), specs = join(base, 'spec files'), out = join(base, 'artifacts');
@@ -189,4 +244,54 @@ test('live TLC CLI writes DOT and metadata outside the spec directory and extrac
     return error.code === 1 && result.status === 'tool_error' && result.exitCode >= 150;
   });
   assert.deepEqual(await snapshotSpec(), before);
+});
+
+test('live TLC keeps liveness cycles, initial violations and evaluation diagnostics', async (t) => {
+  if (!process.env.GHOSTSHIP_TLC) { t.skip('Set GHOSTSHIP_TLC to run the optional TLC integration.'); return; }
+  const dir = await scratch(t);
+  async function run(name, model, config) {
+    const spec = join(dir, name + '.tla');
+    await writeFile(spec, '---- MODULE ' + name + ' ----\nEXTENDS Naturals\n' + model + '\n====\n');
+    await writeFile(join(dir, name + '.cfg'), config);
+    const args = ['sense', 'statechart', spec, '--out', join(dir, name + '-out'), '--json'];
+    const finished = await runCli(...args).catch((error) => {
+      if (error.code !== 1 || !error.stdout) throw error;
+      return error;
+    });
+    return { cliExit: finished.code ?? 0, ...JSON.parse(finished.stdout) };
+  }
+  const loop = await run('Loop', 'VARIABLE x\nInit == x = 0\nToggle == x\' = 1 - x\n' +
+    'Spec == Init /\\ [][Toggle]_x /\\ WF_x(Toggle)\nEventuallyTwo == <> (x = 2)',
+  'SPECIFICATION Spec\nPROPERTY EventuallyTwo\n');
+  assert.equal(loop.cliExit, 0, loop.stdout);
+  assert.equal(loop.status, 'counterexample');
+  assert.deepEqual(loop.trace.slice(0, -1).map(({ state }) => state), ['x = 0', 'x = 1'], loop.stdout);
+  assert.equal(loop.trace.at(-1).kind, 'back_to_state', loop.stdout);
+  assert.equal(loop.trace.at(-1).step, 1, loop.stdout);
+  assert.match(loop.trace.at(-1).action, /Toggle/);
+  assert.match(loop.mermaid, /s1 --> s0 : Toggle/);
+
+  const initial = await run('Initial', 'VARIABLE x\nInit == x \\in 0..1\nNext == UNCHANGED x\nSafe == x = 0',
+    'INIT Init\nNEXT Next\nINVARIANT Safe\n');
+  assert.equal(initial.cliExit, 0, initial.stdout);
+  assert.equal(initial.status, 'counterexample');
+  assert.deepEqual(initial.trace, [{ step: 1, action: '<Initial predicate>', state: 'x = 1' }], initial.stdout);
+
+  const partial = await run('Partial', 'VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == x\' = 1',
+    'INIT Init\nNEXT Next\n');
+  assert.equal(partial.cliExit, 1, partial.stdout);
+  assert.equal(partial.status, 'tool_error');
+  assert.equal(partial.exitCode, 75);
+  assert.ok(partial.trace.some(({ step, state }) => step === 1 && /x = 0/.test(state)), partial.stdout);
+  assert.ok(partial.trace.some(({ step, state }) => step === 2 && /x = 1/.test(state)), partial.stdout);
+
+  for (const [name, assume, diagnostic] of [['Assumption', 'FALSE', 2104], ['Evaluation', '1 \\div 0 = 0', 2105]]) {
+    const result = await run(name, 'VARIABLE x\nInit == x = 0\nNext == UNCHANGED x\nASSUME ' + assume,
+      'INIT Init\nNEXT Next\n');
+    assert.equal(result.cliExit, 1, result.stdout);
+    assert.equal(result.status, 'tool_error');
+    assert.equal(result.exitCode, 10);
+    assert.ok(result.stdout.includes('STARTMSG ' + diagnostic + ':'), result.stdout);
+    assert.match(result.toolError, /TLC exited with code 10/);
+  }
 });
