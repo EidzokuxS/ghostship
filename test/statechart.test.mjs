@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { canonicalState, exploreModel, renderMermaid } from '../lib/statechart.mjs';
@@ -55,23 +55,42 @@ test('BFS checks the initial state before step and distinguishes exact limits, t
   assert.equal(terminal.truncated, false);
 });
 
-test('model exploration keeps signed zero distinct in predicates, transitions and witnesses', async () => {
-  const initial = Object.freeze({ zeros: Object.freeze([-0]) });
-  const negative = (state) => Object.is(state.zeros[0], -0);
-  const result = await exploreModel({
-    initial,
-    describe: (state) => negative(state) ? 'negative zero' : 'positive zero',
-    isTerminal: (state) => !negative(state),
-    invariants: { positive: (state) => !negative(state) },
-    step: (state) => negative(state) ? [{ action: 'normalize', state: { zeros: [0] } }] : [],
-  }, 2);
-  assert.deepEqual(result.nodes.map(({ label, terminal }) => [label, terminal]), [
-    ['negative zero', false], ['positive zero', true],
-  ]);
-  assert.deepEqual(result.edges, [{ from: 's0', to: 's1', action: 'normalize' }]);
-  assert.deepEqual(result.counterexamples[0].path.map(({ state }) => negative(state)), [true]);
-  assert.ok(negative(initial));
-  assert.notEqual(canonicalState(initial), canonicalState({ zeros: [0] }));
+test('statechart rejects signed zero at its exact path before publishing JSON evidence', async (t) => {
+  const dir = await scratch(t), spec = join(dir, 'model.json');
+  await writeFile(spec, '{"initial":{"zeros":[-0]},"transitions":[]}');
+  await assert.rejects(runCli('sense', 'statechart', spec, '--out', dir, '--json'), (error) =>
+    error.stdout === '' && /Invalid state at \$\.zeros\[0\]: expected a finite JSON value.*received -0/.test(error.stderr));
+  assert.deepEqual(await readdir(dir), ['model.json']);
+  await assert.rejects(exploreModel({
+    initial: 0,
+    step: () => [{ action: 'negate', state: { count: -0 } }],
+  }, 2), /Invalid state at s0\.transitions\[0\]\.state\.count: expected a finite JSON value/);
+  assert.equal(canonicalState({ zeros: [0] }), '{"zeros":[0]}');
+});
+
+test('statechart checks the implicit TLC config against every output before writing through aliases', async (t) => {
+  const dir = await scratch(t), model = join(dir, 'Model.tla'), config = join(dir, 'Model.cfg');
+  const out = join(dir, 'out'), alias = join(dir, 'alias');
+  await mkdir(out);
+  await symlink(out, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  await writeFile(model, '---- MODULE Model ----\n====\n');
+  for (const name of ['statechart.json', 'statechart.mmd', 'tlc.dot', 'tlc-meta']) {
+    const artifact = join(out, name);
+    const contents = 'INIT Init\r\nNEXT Next\r\n';
+    await writeFile(artifact, contents);
+    await symlink(artifact, config, 'file');
+    await assert.rejects(runCli('sense', 'statechart', model, '--out', alias, '--tlc', 'must-not-run'),
+      (error) => error.code === 1 && error.stderr.includes('conflicts with input') && error.stderr.includes(name));
+    assert.equal(await readFile(config, 'utf8'), contents);
+    assert.deepEqual(await readdir(out), [name]);
+    await rm(config);
+    await rm(artifact);
+  }
+  await symlink(join(out, 'tlc.dot'), config, 'file');
+  const target = await readlink(config);
+  await assert.rejects(runCli('sense', 'statechart', model, '--out', alias), /tlc\.dot conflicts with input/);
+  assert.deepEqual(await readdir(out), []);
+  assert.equal(await readlink(config), target);
 });
 
 test('statechart CLI rejects direct and aliased spec or config collisions before writing artifacts', async (t) => {

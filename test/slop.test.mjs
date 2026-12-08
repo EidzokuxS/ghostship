@@ -3,7 +3,9 @@ import { execFile } from 'node:child_process';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { runCommand } from '../lib/platform.mjs';
 import { readDiff, scanSource } from '../lib/slop.mjs';
 import { runCli, scratch } from './browser-fixture.mjs';
 
@@ -70,7 +72,10 @@ test('slop tracks Python triple strings, shell heredocs and YAML scalars, and HT
     '<script>const text = "<!-- TODO -->";</script><!-- FIXME -->',
     '<textarea><!-- TODO literal --></textarea>',
     '<![CDATA[<!-- TODO literal -->]]>',
-  ].join('\n'))), [[3, marker, 'HACK'], [4, marker, 'FIXME']]);
+    '<textarea data-path=/var/>',
+    '<!-- TODO literal -->',
+    '</textarea><!-- XXX outside -->',
+  ].join('\n'))), [[3, marker, 'HACK'], [4, marker, 'FIXME'], [9, marker, 'XXX']]);
 });
 
 test('slop distinguishes JSX text, expression comments, postfix division and timer methods', () => {
@@ -93,6 +98,33 @@ test('slop distinguishes JSX text, expression comments, postfix division and tim
   }
   assert.deepEqual(shape(scanSource('generic.tsx', 'const identity = <T extends unknown>(x: T) => x;\n// TODO')),
     [[2, marker, 'TODO']]);
+});
+
+test('slop finds comments between JSX attributes while leaving quoted values and child text literal', () => {
+  const source = [
+    'const ui = <Button primary /* TODO > */ disabled // FIXME >',
+    '  label="// XXX" extends={true}>/* HACK */</Button>;',
+    'const custom = <custom-tag extends disabled>/* HACK */</custom-tag>;',
+    'const nested = <div><Item extends disabled>/* HACK */</Item></div>;',
+  ].join('\n');
+  for (const file of ['view.jsx', 'view.tsx']) {
+    assert.deepEqual(shape(scanSource(file, source)), [[1, marker, 'TODO'], [1, marker, 'FIXME']]);
+  }
+});
+
+test('slop CLI handles a long TSX generic sequence and rejected JSX candidates within a bounded time', async (t) => {
+  const file = join(await scratch(t), 'generics.tsx');
+  const generics = ['<T extends unknown>', '<T,>', '<const T /* note */ extends Record<string, unknown>>', '<T = string>'];
+  const lines = Array.from({ length: 64 }, (_, index) =>
+    'const id' + index + ' = ' + generics[index % generics.length] + '(value: T) => value;');
+  lines.push('const view = <section>{/* TODO expression */}</section>;');
+  for (let index = 0; index < 48; index++) lines.push('const pending' + index + ' = <Unclosed>;');
+  lines.push('// FIXME after the declarations');
+  await writeFile(file, lines.join('\n'));
+  const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
+  const result = await runCommand([process.execPath, cli, 'sense', 'slop', file, '--json'], { timeoutMs: 3000 });
+  assert.equal(result.exitCode, 0, JSON.stringify(result));
+  assert.deepEqual(shape(JSON.parse(result.stdout).hits), [[65, marker, 'TODO'], [lines.length, marker, 'FIXME']]);
 });
 
 test('slop exits YAML scalars, shell arithmetic and self-closing markup at their boundaries', () => {
@@ -198,4 +230,31 @@ test('slop scans a literal historical path with no working directory and a large
     assert.deepEqual(result.hits.map(({ file, line, token }) => [file, line, token]),
       [['retired/ui/entry[1].js', 1, 'TODO']]);
   }
+});
+
+test('slop keeps repository-wide rename pairs when scoping a commit range or staged changes', async (t) => {
+  const dir = await scratch(t);
+  const git = (...args) => promisify(execFile)('git', args, { cwd: dir, windowsHide: true });
+  const commit = (name) => git('-c', 'user.name=Ghostship Fixture', '-c', 'user.email=ghostship@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', name);
+  const lines = Array.from({ length: 20 }, (_, index) => 'const item' + index + ' = ' + index + ';\n').join('');
+  await git('init', '-q');
+  for (const folder of ['ui', 'archive', 'other']) await mkdir(join(dir, folder));
+  await writeFile(join(dir, 'ui', 'Old.jsx'), lines + '// TODO added to New\n');
+  await writeFile(join(dir, 'archive', 'New.jsx'), lines + '// FIXME old New comment\n');
+  await git('add', '--all');
+  await commit('before');
+  await rename(join(dir, 'ui', 'Old.jsx'), join(dir, 'other', 'Old.jsx'));
+  await rename(join(dir, 'archive', 'New.jsx'), join(dir, 'ui', 'New.jsx'));
+  await writeFile(join(dir, 'ui', 'New.jsx'), lines + '// TODO added to New\n');
+  await git('add', '--all');
+  const run = async (target, range) => JSON.parse((await runCli('sense', 'slop', target, '--diff', range, '--json')).stdout);
+  async function check(range) {
+    const full = await run(dir, range);
+    assert.deepEqual(full.hits.map(({ file, line, token }) => [file, line, token]), [['ui/New.jsx', 21, 'TODO']]);
+    assert.deepEqual(await run(join(dir, 'ui'), range), full);
+  }
+  await check('HEAD');
+  await commit('after');
+  await check('HEAD~1..HEAD');
 });

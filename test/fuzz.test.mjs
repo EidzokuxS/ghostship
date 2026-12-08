@@ -84,13 +84,48 @@ test('live fuzz dismisses dialogs, closes popups and stops direct and redirected
     assert.deepEqual(evidence.errors, []);
     assert.deepEqual(evidence.events[0].anomalies, []);
   }
-  const entry = join(base, 'entry');
+  const entry = join(base, 'redirect');
+  await access(join(entry, 'sheet.png'));
   await assert.rejects(run(url + '/entry', entry), { code: 1 });
   const failed = await jsonAt(entry, 'fuzz.json');
   assert.deepEqual(failed.blockedNavigations, [{ step: 0, url: outside + '/entry', from: url + '/entry' }]);
   assert.deepEqual(failed.events, []);
+  assert.deepEqual(failed.frames, []);
+  await assert.rejects(access(join(entry, 'sheet.png')), { code: 'ENOENT' });
   assert.equal(intermediate, 1);
   assert.deepEqual(requests, []);
+});
+
+test('live fuzz clears an old sheet when the initial screenshot times out', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t), sheet = join(out, 'sheet.png'), setup = join(out, 'setup.mjs');
+  const url = await serve(t, (request, response) => {
+    if (request.url !== '/pending.woff2') html(response, icon + '<main>Waiting for a font</main>');
+  });
+  await writeFile(sheet, 'previous sheet');
+  await writeFile(setup, 'export default (page) => page.evaluate(() => {' +
+    'const pending = new FontFace("Pending", "url(/pending.woff2)"); document.fonts.add(pending);' +
+    'pending.load().catch(() => {}); });');
+  await run(url, out, '--setup-script', setup, '--steps', '1');
+  const evidence = await jsonAt(out, 'fuzz.json');
+  assert.deepEqual(evidence.frames, []);
+  assert.equal(evidence.interrupted.kind, 'unresponsive_renderer');
+  assert.equal(evidence.interrupted.phase, 'initial screenshot');
+  await assert.rejects(access(sheet), { code: 'ENOENT' });
+});
+
+test('live fuzz continues when an async invariant times out and the page still answers', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, icon + '<main>Ready</main>'));
+  const expr = '(window.checks = (window.checks ?? 0) + 1) === 1 ? new Promise(() => {}) : true';
+  await run(url, out, '--steps', '2', '--settle-ms', '0', '--allow-selector', '#none', '--invariant-expr', expr);
+  const evidence = await jsonAt(out, 'fuzz.json');
+  assert.equal(evidence.interrupted, undefined);
+  assert.deepEqual(evidence.events.map(({ anomalies }) => anomalies), [
+    [{ kind: 'invariant_timeout', expression: expr, timeoutMs: 5000 }], [],
+  ]);
+  assert.deepEqual(evidence.frames.map(({ step }) => step), [0, 1, 2]);
 });
 
 test('live fuzz observes stalled indicators, progression, replacement, layout and genuine browser errors', async (t) => {
