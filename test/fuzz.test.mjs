@@ -96,6 +96,65 @@ test('live fuzz dismisses dialogs, closes popups and stops direct and redirected
   assert.deepEqual(requests, []);
 });
 
+test('live fuzz clicks only within the active native or ARIA modal', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const base = await scratch(t);
+  const buttons = '<button id="modal-primary">Primary</button><button id="modal-secondary">Secondary</button>';
+  const url = await serve(t, (request, response) => {
+    const nativeContent = request.url === '/nested'
+      ? '<button>Covered</button><button>Also covered</button><div role="dialog" aria-modal="true">' + buttons + '</div>'
+      : buttons;
+    const modal = request.url === '/aria'
+      ? '<div role="dialog" aria-modal="true">Lower<button id="lower">Lower</button></div>' +
+        '<div role="dialog" aria-modal="true" style="position: fixed; inset: 0; background: white">' + buttons + '</div>' +
+        '<div aria-modal="true" hidden><button>Hidden</button></div>'
+      : '<dialog id="top">' + nativeContent + '</dialog><dialog id="under"><button id="lower">Lower</button></dialog>' +
+        '<script>document.querySelector("#under").showModal(); document.querySelector("#top").showModal();' +
+        'document.activeElement.blur();</script>';
+    html(response, icon + '<button id="outside">Outside</button><button id="background">Background</button>' +
+      modal + '<script>document.addEventListener("click", ({ target }) => { document.body.dataset.clicked = target.id; });</script>');
+  });
+  const cases = [
+    { name: 'native', path: '/native', clicked: 'modal-primary' },
+    { name: 'intersection', path: '/native', selector: '#outside, #modal-secondary', clicked: 'modal-secondary' },
+    { name: 'outside', path: '/native', selector: '#outside' },
+    { name: 'aria', path: '/aria', clicked: 'modal-primary' },
+    { name: 'nested', path: '/nested', clicked: 'modal-primary' },
+  ];
+  for (const { name, path, selector, clicked } of cases) {
+    const out = join(base, name);
+    await run(url + path, out, '--steps', '1', '--seed', '4', '--settle-ms', '0',
+      ...(selector ? ['--allow-selector', selector] : []),
+      '--invariant-expr', 'document.body.dataset.clicked === ' + (clicked ? JSON.stringify(clicked) : 'undefined'));
+    const { events: [event] } = await jsonAt(out, 'fuzz.json');
+    assert.deepEqual(event.anomalies, [], JSON.stringify(event));
+    if (clicked) {
+      assert.equal(event.action, 'click');
+      assert.equal(event.locator, '#' + clicked);
+      assert.equal(event.outcome.kind, 'performed');
+    } else {
+      assert.equal(event.locator, null);
+      assert.notEqual(event.action, 'click');
+    }
+  }
+});
+
+test('live fuzz skips a target if a modal opens between discovery and dispatch', async (t) => {
+  if (!await browserAvailable(t)) return;
+  const out = await scratch(t);
+  const url = await serve(t, (_, response) => html(response, icon +
+    '<button id="outside">Outside</button><dialog id="modal"><button>Inside</button></dialog><script>' +
+    'const read = window.__ghostshipFuzz.targets;' +
+    'window.__ghostshipFuzz.targets = () => { const targets = read(); modal.showModal(); return targets; };' +
+    'outside.onclick = () => { document.body.dataset.clicked = "yes" };</script>'));
+  await run(url, out, '--steps', '1', '--seed', '4', '--settle-ms', '0',
+    '--invariant-expr', 'modal.matches(":modal") && !document.body.dataset.clicked');
+  const { events: [event] } = await jsonAt(out, 'fuzz.json');
+  assert.equal(event.locator, '#outside');
+  assert.equal(event.outcome.kind, 'out_of_scope_input');
+  assert.deepEqual(event.anomalies, []);
+});
+
 test('live fuzz clears an old sheet when the initial screenshot times out', async (t) => {
   if (!await browserAvailable(t)) return;
   const out = await scratch(t), sheet = join(out, 'sheet.png'), setup = join(out, 'setup.mjs');

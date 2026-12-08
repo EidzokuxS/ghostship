@@ -3,14 +3,20 @@
 Use when a question about order, reachability, or an algorithm outgrows a
 few examples. Choose the tool for the claim.
 
-- For a small finite state space, explore a JSON or module model with
-  `ghostship sense statechart`. Name transitions by the user's actions.
+- For a small finite state space, drive `ghostship sense statechart` from the
+  real pure state and transition module where possible. Name transitions by
+  the user's actions.
 - For concurrent actors or temporal properties, use TLA+ and TLC. Compare
   the trace with the transitions in the owning code.
 - For a mathematical claim about an algorithm, use a proof tool such as
   Lean and state the assumptions it depends on.
-- For focus, rendering, or integrated side effects, exercise the live
-  surface. A model covers only the behaviors it represents.
+- For focus, rendering, or integrated side effects, exercise the live surface.
+
+When asynchronous or external interactions need an abstraction, model hostile
+environment transitions: dropped or reordered replies, concurrent external
+changes, and transient and permanent rejections. Preserve legitimate user
+actions even when they complicate the model or expose a failing invariant.
+A passing model proves only the transitions it includes.
 
 Keep a one-to-one mapping between modeled actions and owning code paths.
 Name the state variables, boundaries, and reachable inputs you abstracted.

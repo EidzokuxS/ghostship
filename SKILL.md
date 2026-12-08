@@ -14,7 +14,7 @@ answer directly. For work that needs exploration, open the roles that fit.
 - [Refine](skills/refine.md) improves a specific capability in place.
 - [Dream](skills/dream.md) consolidates outcomes offline and prunes guidance.
 
-Open optional packs when their techniques fit the problem:
+Use these lists as a reference and select only packs and `sense` instruments that answer a concrete open question.
 - [Interactive](skills/packs/interactive.md) checks motion, input, and timing.
 - [Gardening](skills/packs/gardening.md) replaces recurring workarounds.
 - [Verify](skills/packs/verify.md) maps and drives real user journeys.

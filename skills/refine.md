@@ -7,10 +7,10 @@ Carry the user's words and the real boundary through each pass.
 ## 1. Touch and record the baseline first
 
 Run the existing system on a real representative case before reading deeply or
-editing. Record what actually happens today using the cheapest native evidence
-for this domain (a benchmark/profile, output diff, log trace, or `ghostship
-sense strip` for a live UI). Keep the exact workload and conditions repeatable
-so Before and After are directly comparable.
+editing. Capture one minimal, repeatable baseline for the actual problem using
+the cheapest native evidence. Keep the workload and conditions so you can
+repeat them after editing. Keep capture scripts and bookkeeping small enough
+to leave time for the product work itself.
 
 ## 2. Scout the real path and neighbors
 
@@ -45,10 +45,10 @@ for the result to feel genuinely complete.
 
 ## 5. Attack, verify siblings, and compare
 
-Have a fresh Stranger probe the changed capability from the user's side
-(edge cases, reversibility, load, failure recovery) and smoke-test the
-directly affected siblings to prove zero collateral damage.
+Have a fresh Stranger probe the changed capability from the user's side.
+In a single context without a separate Stranger, switch posture after editing
+and follow the user's path. Probe hostile or unexpected failures and recovery
+beyond the cases you already coded for.
 
-Capture the After evidence under the same conditions as Before. Return the
-Before/After comparison, the Stranger's findings, sibling results, and any
-remaining gap honestly.
+Smoke-test the directly affected siblings and repeat the baseline under the
+same conditions. Report what changed, sibling results, and remaining gaps.
