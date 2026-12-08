@@ -8,22 +8,21 @@ Keep the user's exact words, corrections, and your interpretation together.
 Settle choices from the existing product, references, and stated priorities.
 Bring the user a concrete choice when ambiguity changes what they will get.
 
+Verify existing summaries, metrics, tests, and harnesses against raw primary
+sources. When sources or versions conflict, establish which one runs and
+which governs before deciding or delegating.
+
 Touch the working surface before planning deeply. Do the first thing the user
 will do, then repeat, undo, or recover. When nothing runs, trace the whole
 journey in the nearest reference and build the thinnest runnable slice.
-Use slices to sequence the full experience. Restore any core behavior that
-a slice leaves hollow or replaces with a demo.
+Restore core behavior as you integrate the slices.
 
-For visual work, choose a concrete reference before writing visual code.
-Use the user's images, the design system, or a generated exploration.
-Compare live composition, imagery, type, color, and motion at relevant sizes
-and states. Carry required approvals through the host workflow.
+For live visual or interactive work, load the [Interactive pack](packs/interactive.md) and choose a concrete reference first.
 
 ## Keep the world live
 
-Use one free-prose file per task outside the repo, under
-`~/.ghostship/worlds/<project>/<task>.md` or `$GHOSTSHIP_HOME/worlds/...`.
-Share its exact path with the Maker and Stranger. Keep it around 100 lines.
+Use one free-prose file per task at the location named in the [index](../SKILL.md).
+Share its exact path with the Maker. Keep it around 100 lines.
 Useful headings include the ask, what good feels like, the sub-world map,
 open problems with reproduction and evidence paths, and protected neighbors.
 Update it when a discovery changes a constraint, seam, or next choice.
@@ -52,17 +51,14 @@ Let the Maker return a better seam. Parallel work fits independent writes and ch
 
 ## Use the integrated surface
 
-Inspect the resulting build or deliverable. Give a fresh Stranger the original
-ask and normal entry point. Keep known failures and builder assumptions out of
-the first pass. Run independent checks (Stranger, formal) in parallel when both are
-needed, and keep passes minimal instead of stacking redundant sequential rounds.
-Revisit the input, interruption, recovery, and seams yourself.
-Use strips for temporal changes, sweeps for input and dwell, and metrics
-alongside what people see, hear, and feel. A statechart can make unclear
-transitions discussable; keep exploratory models outside the repo unless wired
-into the project's tests. When the repo uses AI Review Kit, run it directly
-under that repo's instructions and bring confirmed findings back to the code
-and product evidence.
+Inspect the resulting build or deliverable. When the [index](../SKILL.md)
+requires independent observation, give a fresh Stranger only the original ask,
+normal entry point, and finished deliverable. Withhold Maker's reasoning,
+assumptions, and known failures. Run other needed independent checks in parallel.
+
+Revisit the input, interruption, recovery, and seams yourself. Read any
+recorded evidence alongside what the recipient experiences.
+When the host workspace defines a review, compliance, or publication gate, run it directly and bring confirmed findings back to the primary artifact.
 
 Stop when the original ask works as a whole and further work has little
 credible effect. State any missing slice plainly. Report delivered behavior,

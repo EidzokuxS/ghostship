@@ -20,8 +20,10 @@ that cost time without changing it. Keep short notes and evidence under
 
 **Deep.** Keep candidates that will remain useful, transfer to other domains
 if they would enter core, and give a human or maker a clear action. Apply
-the reader test to every proposed artifact. Put domain-specific observations
-in a matching pack when the situation recurs reliably.
+the reader test to every proposed artifact. Reject rules that patch one-off
+symptoms. For recurring failures, use the smallest universal principle that
+prevents the whole class without expanding core into a checklist. Put recurring
+domain-specific observations in a matching pack.
 
 **REM.** Promote a shared rule after at least two distinct runs show the same
 kind of failure or improvement. Prefer a constraint in the owning code or

@@ -1,14 +1,14 @@
 # Refine
 
-Use this route when an existing capability needs focused improvement - whether
-a kernel, a data pipeline, an automation workflow, or an interactive feature.
+Use this route when an existing capability needs focused improvement.
 Carry the user's words and the real boundary through each pass.
 
 ## 1. Touch and record the baseline first
 
 Run the existing system on a real representative case before reading deeply or
 editing. Capture one minimal, repeatable baseline for the actual problem using
-the cheapest native evidence. Keep the workload and conditions so you can
+the cheapest native evidence. Verify the measurement itself against raw
+ground truth before optimizing. Keep the workload and conditions so you can
 repeat them after editing. Keep capture scripts and bookkeeping small enough
 to leave time for the product work itself.
 
@@ -25,12 +25,11 @@ entry point and return a compact map in prose:
 
 ## 3. Unfold the micro-world
 
-Look at the live baseline alongside the scout map. Decompose the vague goal
-into the concrete sub-problems that actually govern quality in *this* domain
-(for example: numerical accuracy and memory layout in a kernel; precision,
-reversibility, and edge rules in mail triage; or input, feedback, and physics
-in an interactive tool). Load a matching pack from `skills/packs/` only when
-relevant. Keep shared task notes outside the repo at
+Look at the live baseline alongside the scout map. Identify the concrete
+sources of the gap between the baseline and the user's intended outcome.
+Separate problems by where the experience and its guarantees can be checked
+together. Load a matching pack from `skills/packs/` when relevant.
+Keep shared task notes outside the repo at
 `~/.ghostship/worlds/<project>/<task>.md`.
 
 ## 4. Give the Maker a focused pass
@@ -45,10 +44,10 @@ for the result to feel genuinely complete.
 
 ## 5. Attack, verify siblings, and compare
 
-Have a fresh Stranger probe the changed capability from the user's side.
-In a single context without a separate Stranger, switch posture after editing
-and follow the user's path. Probe hostile or unexpected failures and recovery
-beyond the cases you already coded for.
+Prefer a fresh Stranger for the changed capability. The [index](../SKILL.md)
+defines when a separate context is required. Otherwise the Maker can switch
+posture after editing and follow the user's path.
+Probe unexpected failures and recovery beyond the cases used during editing.
 
 Smoke-test the directly affected siblings and repeat the baseline under the
 same conditions. Report what changed, sibling results, and remaining gaps.

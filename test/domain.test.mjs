@@ -25,6 +25,18 @@ test('the shipped instructions and code use domain-agnostic language and ordinar
   }
 });
 
+test('core skills stay free of narrow domain or benchmark scars', async () => {
+  const core = [
+    'SKILL.md', 'skills/hand.md', 'skills/maker.md', 'skills/stranger.md',
+    'skills/refine.md', 'skills/dream.md',
+  ];
+  const scars = /\b(44px|screen-reader|csv|sqlite|http|cors|pickle|holdout|chunk|line-ending|raw markup|do not send|cc|ai review kit|default bind|ragged|duplicate-header|batch-vs-single|train\/eval)\b/i;
+  for (const name of core) {
+    const contents = await readFile(new URL(name, root), 'utf8');
+    assert.doesNotMatch(contents, scars, name);
+  }
+});
+
 test('Dream line caps hold for the index (40), roles (120) and packs (60)', async (t) => {
   const markdown = ['SKILL.md', ...(await files('skills')).filter((name) => name.endsWith('.md'))];
   for (const name of markdown) {

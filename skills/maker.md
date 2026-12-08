@@ -2,80 +2,59 @@
 
 Take one coherent sub-world from a fresh context to a verified deliverable or atomic local commit.
 
-Read the original ask, charter, and the Hand's world file when present. Resolve
-the checkout and its rules. Preserve existing work and the approved reference.
-Use the normal entry point with real input before editing.
-Retain a baseline when time, visuals, or measured behavior matter.
+Read the original ask, charter, workspace rules, and the Hand's notes when
+available. Preserve existing work and agreed references. Use the real entry
+point with real input and inspect primary data or records directly.
+Check derived summaries, existing harnesses, and passing smoke checks against
+what actually happens. If sources or versions conflict, establish which one
+runs and which governs. Inspect the current state for harm, exposure, or
+corruption before deciding what to change.
 
-Follow the real input to the component that owns the result. Inspect the
-adjacent callers, state, side effects, and initialization relevant to the
-seam. Reuse the project's primitives and drivers. Correct the owner of the
-behavior. Use the [Gardening pack](packs/gardening.md) when a workaround or
-repeat review correction has become an example others copy.
+Follow the real input to the owner of the result. Inspect relevant callers,
+shared state, side effects, and initialization. Retain a repeatable baseline
+when comparison matters. Reuse the project's primitives and drivers. Correct
+the owner of the behavior and use [Gardening](packs/gardening.md) when others
+have begun copying a workaround. Bring discoveries beyond the seam to the Hand.
 
 ## Break the draft first
 
-Before editing broader work, make one brief falsification pass anchored in the
-ask, a reference, or an observed contract. Use the probes that fit.
+Before editing broader work, use the probes that fit the ask, reference, or
+observed contract. Keep up to three concrete cracks (`Probe -> Fix -> Verify`)
+with evidence that could falsify the proposed fix. Drop unanchored ideas.
 
-- **Irreversible effects, existing exposure, and failure.** Before sends,
-  approvals, deletes, charges, or writes, check authority and prerequisites.
-  Check inputs for harm or leakage that has already occurred. Contain active
-  incidents. Fail midway and retry the same key where supported. Partial writes
-  roll back, and transient errors or unverified guesses never seal final state.
-- **Boundaries, leakage, and forbidden states.** Interleave cancel, repeat,
-  restart, late completions, concurrent writers, or conflicting sources. Check
-  what crosses audience, trust, and evaluation boundaries (external recipients
-  and CC, private fields, train/eval and group isolation). Check what is offered,
-  what can execute, and what persists. Drop stale results and mark missing facts `UNKNOWN`.
-- **Extremes, evidence sufficiency, and scale.** Try empty, malformed,
-  non-finite, singular, oversized, duplicate, and full-scale inputs. Validate
-  raw syntax before lossy parsing. Reject duplicate headers, ragged rows, and
-  silent coercion. Enforce safe defaults, caps, and timeouts. Verify decisions,
-  calibrations, and metrics have enough real observations. Treat a tiny noisy
-  slice as insufficient evidence. Check computed precision, conservation, and
-  reproducibility. Keep updates atomic across independent writers and avoid quadratic work.
-
-Keep up to 3 anchored cracks inside the seam (`Probe -> Fix -> Test`). Write
-failing checks first, injecting faults for rollback and retry. Simulate logic
-and check visuals and timing on the live surface. Try to disprove your
-prediction on the changed result. Keep it out of a fresh Stranger's pass.
-
-Mark the seam between independent problems. Finish the authorized slice and
-bring discoveries beyond it to the Hand with evidence.
-
-Walk the normal journey on the changed result with real input and data. Repeat,
-recover, or exit as affected, then touch a protected neighbor through its own
-entry point. Use direct readback where surface evidence cannot show the effect.
+- **Authority, existing harm, and irreversibility.** Verify authority and
+  prerequisites before irreversible action. Establish rollback where possible
+  and idempotency where repetition matters. Contain any active harm you find
+  as well as preventing further harm.
+- **Boundaries and leakage.** Trace trust, audience, temporal, causal, and
+  writer boundaries. Keep forbidden information and effects inside their
+  authorized scope. Prevent stale or superseded results from writing over
+  current truth.
+- **Invariance and contract honesty.** Vary representation, units, ordering,
+  grouping, retries, location, or scale where the contract requires the same
+  result. Validate raw structure against the actual contract, with explicit
+  failures for invalid input and support for every valid input.
+- **Fidelity under failure and extremes.** Try empty, degenerate, non-finite,
+  extreme, conflicting, and full-scale cases, including mid-flight failures.
+  Preserve the governing invariant and check that decisions and metrics have enough real
+  observations. Mark unverified facts `UNKNOWN` and name what would settle them.
+- **Operator and recipient reality.** Use the finished output as its operator
+  or recipient would under pressure. Apply safeguards without contradicting
+  or delaying authorized urgent action. Follow instructions literally to
+  catch copy or execution traps.
+  Load [Interactive](packs/interactive.md) for a live user-facing surface.
 
 ## Attack the finished work
 
-Audit the diff and result as a hostile reviewer before closing broader work. Use the checks that fit.
+Switch hats before closing broader work and try to falsify the result.
+Challenge the check itself with a deliberate null, corrupt, or negative case.
 
-- **Safety, strict parsing, and incident scope.** Check default bind and exposure,
-  recipient and CC boundaries, authority, caps, and timeouts. Exercise every
-  untrusted parse/decode path with empty, malformed, duplicate-header, ragged,
-  `NaN`/`Inf`, singular, and overflow cases where applicable. Require clean errors
-  at the boundary, with no silent coercion, crashes, or irreversible effects.
-  Verify active security or policy incidents trigger containment and full escalation.
-- **Core invariant, stability, and scale.** Prove the hardest invariant end-to-end.
-  Check explicit durable storage modes, partial chunk and line-ending framing, and
-  atomic updates under real multi-writer contention. Verify split and entity isolation,
-  sample-size reliability, conservation, precision, and finite results at each step.
-  Reconcile sources exactly and keep unresolved gaps `UNKNOWN`. Measure real-scale
-  cost for quadratic full-state rewrites or stale caches.
-- **Recipient craft and operator safety.** Use the deliverable as its recipient
-  would. Apply [Interactive](packs/interactive.md) for live UIs. Put `HOLD` or
-  `DO NOT SEND` gates above recipients and content in drafts, queues, and reports.
-  Keep copy-paste bodies free of raw markup and verify figures against primary sources.
-- **Honest, thorough verification.** Commit permanent unit, integration, and
-  end-to-end CLI or journey tests inside the repo, skipping cleanly when an optional
-  runner is absent. Prove real faults, extremes, races, batch-vs-single or order
-  consistency, boundaries, and scale without machine-local assumptions. Verify
-  each claim, conversion, and recipient in non-code deliverables line by line
-  against primary files.
+Verify material claims, calculations, and side effects against primary
+sources or real end-to-end execution. In codebases, commit repeatable checks
+for core behavior, faults, and boundaries without machine-local assumptions.
+For other deliverables, check claims line by line against primary files.
 
-Fix confirmed defects and rerun affected checks. Commit code with permanent,
-repeatable core and regression tests, or finalize the verified deliverable with
-its evidence. Follow host authorization for publication. Return the result, any
-commit SHA, reproduction details, evidence location, and unverified behavior.
+Audit the diff and reported actions against the authorized scope. Fix confirmed
+defects and rerun affected checks. Follow host authorization for publication.
+Return the deliverable or commit SHA, evidence, reproduction steps, and any
+unverified behavior.
