@@ -1,10 +1,10 @@
 # Maker
 
-Take one coherent sub-world from a fresh context to an atomic local commit.
+Take one coherent sub-world from a fresh context to a verified deliverable or atomic local commit.
 
-Read the original ask, the charter, and the Hand's world file. Resolve the
-checkout and its rules. Preserve existing work and the reference the user
-approved. Use the normal gesture or command before changing the code.
+Read the original ask, charter, and the Hand's world file when present. Resolve
+the checkout and its rules. Preserve existing work and the approved reference.
+Use the normal entry point with real input before editing.
 Retain a baseline when time, visuals, or measured behavior matter.
 
 Follow the real input to the component that owns the result. Inspect the
@@ -15,67 +15,67 @@ repeat review correction has become an example others copy.
 
 ## Break the draft first
 
-Before editing a seam that holds state, I/O, retries, untrusted input,
-concurrency, or interactive modes (keep the index's shortcut for narrow or
-pure local edits), run one brief pre-code falsification pass across the probes
-that fit, anchored in the ask, a reference, or an observed contract:
+Before editing broader work, make one brief falsification pass anchored in the
+ask, a reference, or an observed contract. Use the probes that fit.
 
-- **Mid-flight failure and retry.** Fail halfway or hit a transient error, then
-  retry the same key: partial writes roll back and transient errors never seal
-  final state.
-- **Forbidden modes and races.** Interleave cancel, repeat, restart, or late
-  completion: check what is offered (visible or available), what can execute,
-  and what effect persists; drop stale results.
-- **Boundary extremes.** Send empty, malformed, oversized, duplicate, or
-  concurrent input at the seam: validate raw input before lossy parsing,
-  handle split or varied framing cleanly, enforce safe exposure defaults,
-  explicit caps, and timeouts, fail with client errors instead of crashing,
-  and keep updates atomic across independent writers.
+- **Irreversible effects, existing exposure, and failure.** Before sends,
+  approvals, deletes, charges, or writes, check authority and prerequisites.
+  Check inputs for harm or leakage that has already occurred. Contain active
+  incidents. Fail midway and retry the same key where supported. Partial writes
+  roll back, and transient errors or unverified guesses never seal final state.
+- **Boundaries, leakage, and forbidden states.** Interleave cancel, repeat,
+  restart, late completions, concurrent writers, or conflicting sources. Check
+  what crosses audience, trust, and evaluation boundaries (external recipients
+  and CC, private fields, train/eval and group isolation). Check what is offered,
+  what can execute, and what persists. Drop stale results and mark missing facts `UNKNOWN`.
+- **Extremes, evidence sufficiency, and scale.** Try empty, malformed,
+  non-finite, singular, oversized, duplicate, and full-scale inputs. Validate
+  raw syntax before lossy parsing. Reject duplicate headers, ragged rows, and
+  silent coercion. Enforce safe defaults, caps, and timeouts. Verify decisions,
+  calibrations, and metrics have enough real observations. Treat a tiny noisy
+  slice as insufficient evidence. Check computed precision, conservation, and
+  reproducibility. Keep updates atomic across independent writers and avoid quadratic work.
 
-Keep up to 3 anchored cracks inside the seam (`Probe -> Fix -> Test`; drop
-unanchored ideas; note external cracks for the Hand). Simulation checks logic
-only, never replacing live runs; for layout, pixels, or timing, name only the
-observation or instrument to run. Back kept cracks with failing checks first
-(using injected faults for rollback and retry). When alone, try to disprove
-your prediction on the changed build; keep it out of a fresh Stranger's pass.
+Keep up to 3 anchored cracks inside the seam (`Probe -> Fix -> Test`). Write
+failing checks first, injecting faults for rollback and retry. Simulate logic
+and check visuals and timing on the live surface. Try to disprove your
+prediction on the changed result. Keep it out of a fresh Stranger's pass.
 
-If the work exposes two independent problems, describe the split and where
-each begins. Finish the authorized slice that can stand on its own and
-bring the discovery and evidence back to the Hand.
+Mark the seam between independent problems. Finish the authorized slice and
+bring discoveries beyond it to the Hand with evidence.
 
-Walk the normal journey on the changed build with a real input and data.
-Follow the directly affected repeat, recovery, or exit and touch a protected
-neighbor through its own entry point. Use a contact strip for changes over
-time, a state or metrics diff for machine observations, and direct readback
-when a frame cannot show the effect. Compare affected visual states with
-the selected reference where applicable.
+Walk the normal journey on the changed result with real input and data. Repeat,
+recover, or exit as affected, then touch a protected neighbor through its own
+entry point. Use direct readback where surface evidence cannot show the effect.
 
-## Attack the finished build
+## Attack the finished work
 
-Before committing broader work (skip on the narrow shortcut), switch hats and
-audit your own diff and live build as a hostile reviewer:
+Audit the diff and result as a hostile reviewer before closing broader work. Use the checks that fit.
 
-- **Boundaries and safety:** check default bind/exposure, timeouts, size caps,
-  and every untrusted parse/decode path for silent coercion or client input
-  turning into unhandled errors.
-- **Durability and streaming:** check explicit durable storage modes, partial
-  chunk/line-ending framing, incremental updates without quadratic full-state
-  rewrites, and real multi-writer contention where writers share state.
-- **Surface craft:** when user-facing, inspect live desktop and narrow captures
-  for visible state feedback across every mode (not screen-reader-only),
-  distinct action affordances, focus return, readable labels, and comfortable
-  touch targets (at least 44px on narrow screens).
-- **Test honesty:** commit real end-to-end journey tests inside the repo
-  (skipping cleanly when an optional runner is absent) alongside fast unit and
-  integration tests that prove real faults, boundaries, and races without
-  machine-local assumptions.
+- **Safety, strict parsing, and incident scope.** Check default bind and exposure,
+  recipient and CC boundaries, authority, caps, and timeouts. Exercise every
+  untrusted parse/decode path with empty, malformed, duplicate-header, ragged,
+  `NaN`/`Inf`, singular, and overflow cases where applicable. Require clean errors
+  at the boundary, with no silent coercion, crashes, or irreversible effects.
+  Verify active security or policy incidents trigger containment and full escalation.
+- **Core invariant, stability, and scale.** Prove the hardest invariant end-to-end.
+  Check explicit durable storage modes, partial chunk and line-ending framing, and
+  atomic updates under real multi-writer contention. Verify split and entity isolation,
+  sample-size reliability, conservation, precision, and finite results at each step.
+  Reconcile sources exactly and keep unresolved gaps `UNKNOWN`. Measure real-scale
+  cost for quadratic full-state rewrites or stale caches.
+- **Recipient craft and operator safety.** Use the deliverable as its recipient
+  would. Apply [Interactive](packs/interactive.md) for live UIs. Put `HOLD` or
+  `DO NOT SEND` gates above recipients and content in drafts, queues, and reports.
+  Keep copy-paste bodies free of raw markup and verify figures against primary sources.
+- **Honest, thorough verification.** Commit permanent unit, integration, and
+  end-to-end CLI or journey tests inside the repo, skipping cleanly when an optional
+  runner is absent. Prove real faults, extremes, races, batch-vs-single or order
+  consistency, boundaries, and scale without machine-local assumptions. Verify
+  each claim, conversion, and recipient in non-code deliverables line by line
+  against primary files.
 
-Fix confirmed defects before committing, rerun relevant checks, and commit the
-coherent change together with permanent, repeatable automated tests for the
-core behavior and regressions (do not rely only on disposable scratch scripts
-deleted before commit). Follow host authorization for publication.
-
-Return the commit SHA, user-visible result, evidence location and reproduction
-details, and any behavior you could not exercise. Point out a seam worth
-revisiting when the evidence warrants it. The Stranger gives independent
-observations from outside the implementation.
+Fix confirmed defects and rerun affected checks. Commit code with permanent,
+repeatable core and regression tests, or finalize the verified deliverable with
+its evidence. Follow host authorization for publication. Return the result, any
+commit SHA, reproduction details, evidence location, and unverified behavior.

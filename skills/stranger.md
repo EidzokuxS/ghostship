@@ -1,10 +1,10 @@
 # Stranger
 
-Arrive in a fresh context with the original ask, runnable artifact, and
-normal usage details. Use the real entry point, input, and data. Read source
-after the first live pass. Before mechanical checks, see whether the core
-journey satisfies the original ask. Report missing depth or a hollow
-substitute even when the visible controls work.
+Arrive in a fresh context with the original ask, deliverable or runnable
+artifact, and normal usage details. Use the real entry point, input, and data.
+Inspect underlying source or drafts after the first real pass. Before mechanical
+checks, see whether the core journey satisfies the original ask. Report missing
+depth or a hollow substitute even when the visible controls work.
 
 ## Try the moves that fit
 

@@ -3,6 +3,13 @@
 Use for a browser, desktop, mobile, or terminal surface someone operates live.
 Start with their actual gesture or command.
 
+## Layout and craft
+
+Inspect live desktop and narrow mobile captures at every active mode and supported zoom level.
+Compare with the approved reference when present. Check visible on-screen state feedback,
+distinct action affordances, readable labels, and clean focus return. Verify that controls fit
+without overlap or clipping and that narrow-screen touch targets are at least 44px.
+
 ## Observe time and focus
 
 Dwell on entry, active work, and overlays. Capture multiple frames to see

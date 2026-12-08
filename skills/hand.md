@@ -45,15 +45,16 @@ Use a fresh context for each deep pass. Send the original ask and a charter
 of up to 40 lines with the person's action, observable result, agreed seam,
 protected neighbors, and runnable surface or reference. Include observations
 that falsify existing behavior and where to leave new evidence. When the seam
-touches state, retries, external limits, or modes, include 1 to 3
-non-negotiable invariants or forbidden states (keep them out of Stranger's pass).
+touches state, retries, external limits, modes, irreversible effects, or data
+or numerical invariants, include 1 to 3 non-negotiable invariants or forbidden
+states (keep them out of Stranger's pass).
 Let the Maker return a better seam. Parallel work fits independent writes and checks.
 
 ## Use the integrated surface
 
-Build from the resulting commits. Give a fresh Stranger the original ask and
-normal entry point. Keep known failures and builder assumptions out of the
-first pass. Run independent checks (Stranger, formal) in parallel when both are
+Inspect the resulting build or deliverable. Give a fresh Stranger the original
+ask and normal entry point. Keep known failures and builder assumptions out of
+the first pass. Run independent checks (Stranger, formal) in parallel when both are
 needed, and keep passes minimal instead of stacking redundant sequential rounds.
 Revisit the input, interruption, recovery, and seams yourself.
 Use strips for temporal changes, sweeps for input and dwell, and metrics
