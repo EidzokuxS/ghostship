@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { manageSkills } from './lib/install.mjs';
+import { runPostCompactHook } from './lib/hook.mjs';
 import { listSkills, pruneSkills, removeSkill, rollbackSkill, saveSkill, showSkill } from './lib/skills.mjs';
 import { diffMetrics, diffSnapshots, strip, sweep } from './lib/sense.mjs';
 import { fuzz } from './lib/fuzz.mjs';
@@ -21,6 +22,8 @@ const help = [
   'ghostship skill rollback <name> [--version <id>] [--dir <path>] [--json]',
   'ghostship skill prune [--days 30] [--min-uses 0] [--apply] [--dir <path>] [--json]',
   'ghostship skill remove <name> [--purge] [--dir <path>] [--json]',
+  '',
+  'ghostship hook post-compact --host <antigravity|claude|codex> [--worlds-dir <path>]',
   '',
   'ghostship sense strip --url <url> --out <dir>',
   '  [--frames 8] [--interval 200] [--viewport 1280x720] [--script <file>]',
@@ -183,6 +186,29 @@ async function runSkillCommand(args) {
   else console.log(result.status + ' ' + result.name + (result.archivedTo ? ' -> ' + result.archivedTo : ''));
 }
 
+async function runHookCommand(args) {
+  const [name, ...rest] = args;
+  if (name !== 'post-compact') throw new Error('See ghostship --help for hook commands.');
+  const { values } = parseArgs({
+    args: rest,
+    options: { host: string, 'worlds-dir': string, 'state-dir': string },
+  });
+  const host = values.host ?? 'antigravity';
+  let payload = {};
+  if (!process.stdin.isTTY) {
+    const raw = await readStdinText();
+    if (raw.trim()) {
+      try { payload = JSON.parse(raw); } catch { payload = {}; }
+    }
+  }
+  const output = await runPostCompactHook(payload, {
+    host,
+    ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
+    ...(values['state-dir'] ? { stateDir: resolve(values['state-dir']) } : {}),
+  });
+  process.stdout.write(JSON.stringify(output) + '\n');
+}
+
 async function main(args) {
   if (!args.length || args.includes('--help') || args.includes('-h')) {
     console.log(help);
@@ -190,6 +216,7 @@ async function main(args) {
   }
   if (args[0] === 'install' || args[0] === 'uninstall') return changeSkills(args[0], args.slice(1));
   if (args[0] === 'skill') return runSkillCommand(args.slice(1));
+  if (args[0] === 'hook') return runHookCommand(args.slice(1));
   const [noun, verb, ...flags] = args;
   if (noun !== 'sense' || !Object.hasOwn(commands, verb)) throw new Error('See ghostship --help for commands.');
   const { values, positionals } = parseArgs({ args: flags, options: commands[verb],
