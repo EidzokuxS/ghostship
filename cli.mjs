@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { manageSkills } from './lib/install.mjs';
+import { listSkills, pruneSkills, removeSkill, rollbackSkill, saveSkill, showSkill } from './lib/skills.mjs';
 import { diffMetrics, diffSnapshots, strip, sweep } from './lib/sense.mjs';
 import { fuzz } from './lib/fuzz.mjs';
 import { statechart } from './lib/statechart.mjs';
@@ -13,6 +14,13 @@ const help = [
   '',
   'ghostship install [--dir DIR[,DIR]] [--force] [--dry-run] [--json]',
   'ghostship uninstall [--dir DIR[,DIR]] [--dry-run] [--json]',
+  '',
+  'ghostship skill list [--tag <tag>] [--query <text>] [--dir <path>] [--json]',
+  'ghostship skill show <name> [--no-track] [--dir <path>] [--json]',
+  'ghostship skill save <name> [--description <text>] [--tags a,b] [--file <path> | --body <text>] [--dir <path>] [--json]',
+  'ghostship skill rollback <name> [--version <id>] [--dir <path>] [--json]',
+  'ghostship skill prune [--days 30] [--min-uses 0] [--apply] [--dir <path>] [--json]',
+  'ghostship skill remove <name> [--purge] [--dir <path>] [--json]',
   '',
   'ghostship sense strip --url <url> --out <dir>',
   '  [--frames 8] [--interval 200] [--viewport 1280x720] [--script <file>]',
@@ -86,12 +94,102 @@ async function changeSkills(command, args) {
   if (results.some(({ status }) => status === 'error' || status === 'skipped_unowned')) process.exitCode = 1;
 }
 
+async function readStdinText() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function runSkillCommand(args) {
+  const [verb, ...rest] = args;
+  const common = { dir: string, json: boolean };
+  const skillSpecs = {
+    list: { ...common, tag: string, query: string },
+    show: { ...common, 'no-track': boolean },
+    save: { ...common, description: string, tags: string, file: string, body: string },
+    rollback: { ...common, version: string },
+    prune: { ...common, days: string, 'min-uses': string, apply: boolean },
+    remove: { ...common, purge: boolean },
+  };
+  if (!verb || !Object.hasOwn(skillSpecs, verb)) {
+    throw new Error('See ghostship --help for skill commands.');
+  }
+  const { values, positionals } = parseArgs({
+    args: rest,
+    options: skillSpecs[verb],
+    allowPositionals: ['show', 'save', 'rollback', 'remove'].includes(verb),
+  });
+  const dir = values.dir && resolve(values.dir);
+
+  if (verb === 'list') {
+    const items = await listSkills({ dir, tag: values.tag, query: values.query });
+    if (values.json) console.log(JSON.stringify(items, null, 2));
+    else if (!items.length) console.log('No procedural skills found.');
+    else for (const item of items) {
+      const tags = item.tags.length ? ' [' + item.tags.join(', ') + ']' : '';
+      console.log(item.name + tags + '  uses:' + item.uses + '  ' + item.description);
+    }
+    return;
+  }
+
+  if (verb === 'prune') {
+    const items = await pruneSkills({
+      dir,
+      days: integer(values.days ?? '30', '--days', 0),
+      minUses: integer(values['min-uses'] ?? '0', '--min-uses', 0),
+      apply: Boolean(values.apply),
+    });
+    if (values.json) console.log(JSON.stringify(items, null, 2));
+    else if (!items.length) console.log('No stale procedural skills found.');
+    else for (const item of items) {
+      console.log(item.status + ' ' + item.name + ' (uses:' + item.uses + ', age:' + item.ageDays + 'd)');
+    }
+    return;
+  }
+
+  if (positionals.length !== 1) throw new Error('skill ' + verb + ' requires one skill name.');
+  const name = positionals[0];
+
+  if (verb === 'show') {
+    const result = await showSkill(name, { dir, track: !values['no-track'] });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else process.stdout.write(result.raw.endsWith('\n') ? result.raw : result.raw + '\n');
+    return;
+  }
+
+  if (verb === 'save') {
+    if (values.file && values.body !== undefined) throw new Error('Choose --file or --body.');
+    let body = values.body;
+    if (values.file) body = await readFile(resolve(values.file), 'utf8');
+    else if (body === undefined && !process.stdin.isTTY) {
+      const stdinText = await readStdinText();
+      if (stdinText.trim()) body = stdinText;
+    }
+    const result = await saveSkill(name, { dir, description: values.description, tags: values.tags, body });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(result.status + ' ' + result.name + ' ' + result.path);
+    return;
+  }
+
+  if (verb === 'rollback') {
+    const result = await rollbackSkill(name, { dir, version: values.version });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(result.status + ' ' + result.name + ' -> ' + result.restoredVersion);
+    return;
+  }
+
+  const result = await removeSkill(name, { dir, purge: Boolean(values.purge) });
+  if (values.json) console.log(JSON.stringify(result, null, 2));
+  else console.log(result.status + ' ' + result.name + (result.archivedTo ? ' -> ' + result.archivedTo : ''));
+}
+
 async function main(args) {
   if (!args.length || args.includes('--help') || args.includes('-h')) {
     console.log(help);
     return;
   }
   if (args[0] === 'install' || args[0] === 'uninstall') return changeSkills(args[0], args.slice(1));
+  if (args[0] === 'skill') return runSkillCommand(args.slice(1));
   const [noun, verb, ...flags] = args;
   if (noun !== 'sense' || !Object.hasOwn(commands, verb)) throw new Error('See ghostship --help for commands.');
   const { values, positionals } = parseArgs({ args: flags, options: commands[verb],

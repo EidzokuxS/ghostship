@@ -29,5 +29,6 @@ Open the roles and packs that answer a concrete open question.
 
 Keep ongoing notes outside the target repo under
 `~/.ghostship/worlds/<project>/<task>.md` (or `$GHOSTSHIP_HOME/worlds/...`).
+Check local procedural skills with `ghostship skill list --query <topic>` and load one via `ghostship skill show <name>` when a task enters a recurring stack or workflow.
 
 When a pack calls for recorded measurements, state models, or hygiene scans, use [ghostship sense](README.md#sense).

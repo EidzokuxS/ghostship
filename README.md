@@ -40,7 +40,7 @@ For larger or riskier work, Ghostship splits the work into four steps:
 3. **Fresh Stranger** starts with a blank context (no Maker notes), uses the finished artifact like a first-time user, and reports concrete bugs with repro steps.
 4. **Maker** fixes the confirmed bugs, adds regression tests, and checks the running build again.
 
-Between runs, **Dream** runs offline (`Light -> Deep -> REM`) to keep only lessons that repeat across different tasks and drop rules that no longer help.
+Between runs, **Dream** runs offline (`Light -> Deep -> REM`) to keep only universal rules in the core files and route recurring stack- or workflow-specific procedures into on-demand local skills (`~/.ghostship/skills/<slug>/SKILL.md`).
 
 ### Example session
 
@@ -93,7 +93,7 @@ Browser commands (`strip`, `sweep`, `fuzz`) reuse an existing `playwright` or `p
 
 ## Roles & Packs
 
-Every session starts at [SKILL.md](SKILL.md) (`33/40` lines) and loads only the files needed for the task:
+Every session starts at [SKILL.md](SKILL.md) (`34/40` lines) and loads only the files needed for the task:
 
 | Role | File | Cap | What it covers |
 |---|---|---:|---|
@@ -110,6 +110,18 @@ Every session starts at [SKILL.md](SKILL.md) (`33/40` lines) and loads only the 
 | **Verify** | [skills/packs/verify.md](skills/packs/verify.md) | 60 | End-to-end user journeys |
 | **Formal** | [skills/packs/formal.md](skills/packs/formal.md) | 60 | State machines, invariants, deadlocks, and TLC model checking |
 | **Gardening** | [skills/packs/gardening.md](skills/packs/gardening.md) | 60 | Replacing recurring workarounds with proper fixes |
+
+### Local Procedural Skills (`ghostship skill`)
+
+Core roles stay short and stack-agnostic. Repeatable procedures for specific tools, services, or workflows live outside the core repo under `~/.ghostship/skills/<slug>/SKILL.md` (override with `GHOSTSHIP_SKILLS_DIR` or `--dir`) and load only on demand:
+
+```sh
+ghostship skill list --query migrations             # compact 1-line catalog (progressive disclosure)
+ghostship skill show pg-zero-downtime               # load full procedure and record usage
+ghostship skill save pg-zero-downtime --description "Safe schema changes" --tags postgres,db --file ./runbook.md
+ghostship skill rollback pg-zero-downtime           # restore previous snapshot before last edit
+ghostship skill prune --days 30 --apply             # archive unused stale skills to .archive/
+```
 
 ---
 
