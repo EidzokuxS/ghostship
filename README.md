@@ -15,6 +15,16 @@ Instead of piling thousands of lines of rituals onto every prompt, Ghostship kee
 
 ---
 
+## Why it works
+
+Most agent runs fail on hard tasks for three structural reasons:
+
+1. **Context bloat and symptom scars:** long checklists dilute attention and overfit to yesterday's bugs. Ghostship enforces hard line caps (`40 / 120 / 60`) and a mechanical anti-scar test so only universal root principles stay in core.
+2. **Author blind spots and lying rulers:** an agent that writes both the code and its own smoke check inherits its own assumptions. Ghostship audits the measuring script first and hands non-trivial work to a **Fresh Stranger** with zero Maker context.
+3. **Unobserved runtime behavior:** static diffs and unit mocks miss broken shaders, clipped overlays, stuck focus, and frame hitches. `ghostship sense` captures real frames, timings, state graphs, and anomalies directly from the running surface.
+
+---
+
 ## How it works
 
 <p align="center">
