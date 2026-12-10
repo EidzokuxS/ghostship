@@ -27,10 +27,10 @@ workload. Use `sense diff --metrics` on comparable captures. If combinations
 are difficult to anticipate, run `sense fuzz` on a disposable stand and replay
 a recorded sequence through the actual controls.
 
-## Browser details
+## Host and browser details
 
-- Headless Chrome can claim the real OS cursor on Windows. The browser
-  instruments virtualize pointer lock. Check real unlock and the explicit
-  resume gesture separately when those semantics matter.
+- Never steal the live OS cursor, focus, or desktop unless the user asks for a
+  visible window: virtualize pointer lock (check real unlock/resume separately),
+  run automated GUI checks offscreen or isolated, and avoid unrequested dialogs.
 - WebAudio may start suspended until user activation. Combine listening
   with the context state and recipes recorded by `sense strip --audio`.

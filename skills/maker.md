@@ -53,6 +53,8 @@ Verify material claims, calculations, and side effects against primary
 sources or real end-to-end execution. In codebases, commit repeatable checks
 for core behavior, faults, and boundaries without machine-local assumptions.
 For other deliverables, check claims line by line against primary files.
+When auditing, migrating, or selecting from an explicit list or catalog,
+account for every entry instead of sampling by category.
 
 Audit the diff and reported actions against the authorized scope. Fix confirmed
 defects and rerun affected checks. Follow host authorization for publication.

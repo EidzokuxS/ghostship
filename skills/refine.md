@@ -5,12 +5,13 @@ Carry the user's words and the real boundary through each pass.
 
 ## 1. Touch and record the baseline first
 
-Run the existing system on a real representative case before reading deeply or
-editing. Capture one minimal, repeatable baseline for the actual problem using
-the cheapest native evidence. Verify the measurement itself against raw
-ground truth before optimizing. Keep the workload and conditions so you can
-repeat them after editing. Keep capture scripts and bookkeeping small enough
-to leave time for the product work itself.
+Run the existing system on the triggering case plus a small spread of
+previously working real inputs before reading deeply or editing. Capture one
+minimal, repeatable baseline under matched conditions using the cheapest native
+evidence so fixing one case cannot silently regress the rest. Verify the
+measurement itself against raw ground truth, and pick harder real cases when
+the baseline already saturates. Keep capture scripts and bookkeeping small
+enough to leave time for the product work itself.
 
 ## 2. Scout the real path and neighbors
 
@@ -49,5 +50,5 @@ defines when a separate context is required. Otherwise the Maker can switch
 posture after editing and follow the user's path.
 Probe unexpected failures and recovery beyond the cases used during editing.
 
-Smoke-test the directly affected siblings and repeat the baseline under the
-same conditions. Report what changed, sibling results, and remaining gaps.
+Smoke-test the directly affected siblings and repeat the full baseline spread
+under the same conditions. Report what changed, sibling results, and remaining gaps.

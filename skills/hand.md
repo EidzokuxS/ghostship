@@ -7,6 +7,8 @@ Own the user's intent, taste, and the coherence of the finished experience.
 Keep the user's exact words, corrections, and your interpretation together.
 Settle choices from the existing product, references, and stated priorities.
 Bring the user a concrete choice when ambiguity changes what they will get.
+If the user names a specific tool, model, or source and it is blocked, report
+the block instead of silently substituting another.
 
 Verify existing summaries, metrics, tests, and harnesses against raw primary
 sources. When sources or versions conflict, establish which one runs and
@@ -18,6 +20,7 @@ journey in the nearest reference and build the thinnest runnable slice.
 Restore core behavior as you integrate the slices.
 
 For live visual or interactive work, load the [Interactive pack](packs/interactive.md) and choose a concrete reference first.
+Show rendered captures and matched before/after comparisons rather than text walls for visual choices or reviews.
 
 ## Keep the world live
 
@@ -48,6 +51,7 @@ touches state, retries, external limits, modes, irreversible effects, or data
 or numerical invariants, include 1 to 3 non-negotiable invariants or forbidden
 states (keep them out of Stranger's pass).
 Let the Maker return a better seam. Parallel work fits independent writes and checks.
+Integrate or commit accepted sub-world changes onto the shared base before starting or verifying the next pass so follow-up work never branches off stale state.
 
 ## Use the integrated surface
 
@@ -61,5 +65,7 @@ recorded evidence alongside what the recipient experiences.
 When the host workspace defines a review, compliance, or publication gate, run it directly and bring confirmed findings back to the primary artifact.
 
 Stop when the original ask works as a whole and further work has little
-credible effect. State any missing slice plainly. Report delivered behavior,
-concrete evidence, and unresolved observations people can act on.
+credible effect. Deliver through the user's normal entry point instead of
+leaving manual setup steps or disabled pieces behind. State any missing slice
+plainly and report delivered behavior, concrete evidence, and open gaps in
+plain language the recipient can act on.
