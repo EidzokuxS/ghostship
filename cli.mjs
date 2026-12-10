@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { manageSkills } from './lib/install.mjs';
 import { calibrateDataset, DEFAULT_DECISION_MODEL, scoreCase } from './lib/eval.mjs';
-import { runPostCompactHook } from './lib/hook.mjs';
+import { runPostCompactHook, runStopHook } from './lib/hook.mjs';
+import { findActiveMaps, formatMapRecencyBlock, loadCompletenessMap } from './lib/map.mjs';
 import { listSkills, pruneSkills, removeSkill, rollbackSkill, saveSkill, showSkill } from './lib/skills.mjs';
 import { diffMetrics, diffSnapshots, strip, sweep } from './lib/sense.mjs';
 import { fuzz } from './lib/fuzz.mjs';
@@ -24,7 +25,10 @@ const help = [
   'ghostship skill prune [--days 30] [--min-uses 0] [--apply] [--dir <path>] [--json]',
   'ghostship skill remove <name> [--purge] [--dir <path>] [--json]',
   '',
+  'ghostship map status [file] [--project <name>] [--worlds-dir <path>] [--all] [--json]',
+  '',
   'ghostship hook post-compact --host <antigravity|claude|codex> [--worlds-dir <path>]',
+  'ghostship hook stop --host <antigravity|claude|codex> [--worlds-dir <path>]',
   '',
   'ghostship eval calibrate <dataset.jsonl> [--threshold 0.55] [--holdout 0.35] [--model gpt-6-luna] [--json]',
   'ghostship eval check --ask <text> [--file <path> | --text <text>] [--threshold 0.55] [--json]',
@@ -190,9 +194,46 @@ async function runSkillCommand(args) {
   else console.log(result.status + ' ' + result.name + (result.archivedTo ? ' -> ' + result.archivedTo : ''));
 }
 
+async function runMapCommand(args) {
+  const [verb, ...rest] = args;
+  if (verb !== 'status') throw new Error('See ghostship --help for map commands.');
+  const { values, positionals } = parseArgs({
+    args: rest,
+    options: { project: string, 'worlds-dir': string, all: boolean, json: boolean },
+    allowPositionals: true,
+  });
+
+  let maps = [];
+  if (positionals.length === 1) {
+    maps = [await loadCompletenessMap(positionals[0])];
+  } else if (positionals.length > 1) {
+    throw new Error('map status accepts at most one map file path.');
+  } else {
+    maps = await findActiveMaps({
+      ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
+      projectName: values.project ?? null,
+      maxAgeHours: values.all ? 24 * 365 : 72,
+      limit: values.all ? 50 : 10,
+      onlyUnresolved: !values.all,
+    });
+  }
+
+  if (values.json) {
+    console.log(JSON.stringify(maps, null, 2));
+  } else if (!maps.length) {
+    console.log('No active completeness maps found.');
+  } else {
+    console.log(maps.map((map) => formatMapRecencyBlock(map, { maxItems: 50, maxChars: 12000 })).join('\n\n'));
+  }
+
+  if (maps.some((m) => m.counts.invalidParents > 0)) {
+    process.exitCode = 1;
+  }
+}
+
 async function runHookCommand(args) {
   const [name, ...rest] = args;
-  if (name !== 'post-compact') throw new Error('See ghostship --help for hook commands.');
+  if (name !== 'post-compact' && name !== 'stop') throw new Error('See ghostship --help for hook commands.');
   const { values } = parseArgs({
     args: rest,
     options: { host: string, 'worlds-dir': string, 'state-dir': string },
@@ -205,11 +246,14 @@ async function runHookCommand(args) {
       try { payload = JSON.parse(raw); } catch { payload = {}; }
     }
   }
-  const output = await runPostCompactHook(payload, {
+  const commonOpts = {
     host,
     ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
     ...(values['state-dir'] ? { stateDir: resolve(values['state-dir']) } : {}),
-  });
+  };
+  const output = name === 'stop'
+    ? await runStopHook(payload, commonOpts)
+    : await runPostCompactHook(payload, commonOpts);
   process.stdout.write(JSON.stringify(output) + '\n');
 }
 
@@ -277,6 +321,7 @@ async function main(args) {
   }
   if (args[0] === 'install' || args[0] === 'uninstall') return changeSkills(args[0], args.slice(1));
   if (args[0] === 'skill') return runSkillCommand(args.slice(1));
+  if (args[0] === 'map') return runMapCommand(args.slice(1));
   if (args[0] === 'hook') return runHookCommand(args.slice(1));
   if (args[0] === 'eval') return runEvalCommand(args.slice(1));
   const [noun, verb, ...flags] = args;

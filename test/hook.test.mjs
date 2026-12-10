@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runPostCompactHook } from '../lib/hook.mjs';
+import { runPostCompactHook, runStopHook } from '../lib/hook.mjs';
 
 const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
@@ -18,31 +18,54 @@ function runCli(args, input) {
   });
 }
 
-test('antigravity post-compact hook fires exactly once per new CHECKPOINT and lists recent world notes', async (t) => {
+test('antigravity post-compact hook injects actual open Completeness Map nodes without line-cap scolding', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-agy-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
   const worldsDir = join(dir, 'worlds');
   const stateDir = join(dir, 'state');
-  await mkdir(join(worldsDir, 'demo'), { recursive: true });
+  await mkdir(join(worldsDir, 'demo-app'), { recursive: true });
   await mkdir(join(worldsDir, 'other-project'), { recursive: true });
   await mkdir(stateDir, { recursive: true });
-  const notePath = join(worldsDir, 'demo', 'task.md');
-  const bloatedBody = Array.from({ length: 140 }, (_, i) => `Line ${i + 1}: details`).join('\n') + '\n';
-  await writeFile(notePath, bloatedBody, 'utf8');
-  await writeFile(join(worldsDir, 'other-project', 'unrelated.md'), '# Unrelated\n', 'utf8');
+
+  const logPath = join(worldsDir, 'demo-app', 'task.md');
+  const longLog = Array.from({ length: 160 }, (_, i) => `Line ${i + 1}: log details`).join('\n') + '\n';
+  await writeFile(logPath, longLog, 'utf8');
+
+  const mapPath = join(worldsDir, 'demo-app', 'combat.map.md');
+  await writeFile(
+    mapPath,
+    [
+      '# Completeness Map: Combat Feel',
+      'Ask: Make combat snappy and lethal.',
+      '- [~] Hitstop and knockback | Verify: 60ms strip capture',
+      '- [ ] Death-to-retry latency <= 500ms | Verify: sweep timing trace',
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  await writeFile(join(worldsDir, 'other-project', 'unrelated.map.md'), '# Other\n- [ ] Ignore\n', 'utf8');
 
   const transcript = join(dir, 'transcript.jsonl');
   await writeFile(transcript, JSON.stringify({ step_index: 1, type: 'USER_INPUT' }) + '\n', 'utf8');
 
-  // No checkpoint yet -> empty object, zero noise
-  const before = await runPostCompactHook(
-    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'demo'), hookEventName: 'PreInvocation' },
+  // Turn 1 with no checkpoint yet -> injects active Completeness Map into recency
+  const turn1 = await runPostCompactHook(
+    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'Demo App'), invocationNum: 1 },
     { host: 'antigravity', worldsDir, stateDir },
   );
-  assert.deepEqual(before, {});
+  const turn1Msg = turn1.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  assert.match(turn1Msg, /\[Completeness Map\]/);
+  assert.match(turn1Msg, /Death-to-retry latency/);
+  assert.doesNotMatch(turn1Msg, /other-project/);
 
-  // First compaction checkpoint -> fires once with SKILL.md and only matching project world note
+  // Turn 2 with unchanged map and no checkpoint -> silent
+  const turn2 = await runPostCompactHook(
+    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'Demo App'), invocationNum: 2 },
+    { host: 'antigravity', worldsDir, stateDir },
+  );
+  assert.deepEqual(turn2, {});
+
+  // First compaction checkpoint -> fires once with SKILL.md, work log (NO OVER CAP), and actual open map nodes
   await writeFile(
     transcript,
     [
@@ -53,79 +76,169 @@ test('antigravity post-compact hook fires exactly once per new CHECKPOINT and li
   );
 
   const first = await runPostCompactHook(
-    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'demo'), hookEventName: 'PreInvocation' },
+    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'Demo App'), invocationNum: 3 },
     { host: 'antigravity', worldsDir, stateDir },
   );
   const msg1 = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
   assert.match(msg1, /checkpoint #42/);
   assert.match(msg1, /SKILL\.md/);
-  assert.match(msg1, /demo\/task\.md/);
-  assert.match(msg1, /OVER CAP: 140 lines/);
-  assert.doesNotMatch(msg1, /other-project/);
+  assert.match(msg1, /demo-app\/task\.md/);
+  assert.doesNotMatch(msg1, /OVER CAP/);
+  assert.match(msg1, /Hitstop and knockback/);
+  assert.match(msg1, /Death-to-retry latency/);
 
-  // Subsequent turn without a new checkpoint -> silent
-  const repeat = await runPostCompactHook(
-    { conversationId: 'conv-1', transcriptPath: transcript, hookEventName: 'PreInvocation' },
+  // Periodic refresh after mapRefreshInterval turns -> re-injects open nodes
+  const turn9 = await runPostCompactHook(
+    { conversationId: 'conv-1', transcriptPath: transcript, cwd: join(dir, 'Demo App'), invocationNum: 9 },
     { host: 'antigravity', worldsDir, stateDir },
   );
-  assert.deepEqual(repeat, {});
-
-  // Second compaction checkpoint -> fires again for #99
-  await writeFile(
-    transcript,
-    [
-      JSON.stringify({ step_index: 1, type: 'USER_INPUT' }),
-      JSON.stringify({ step_index: 42, type: 'CHECKPOINT', created_at: '2026-12-09T10:00:00Z' }),
-      JSON.stringify({ step_index: 99, type: 'CHECKPOINT', created_at: '2026-12-09T11:00:00Z' }),
-    ].join('\n') + '\n',
-    'utf8',
-  );
-
-  const second = await runPostCompactHook(
-    { conversationId: 'conv-1', transcriptPath: transcript, hookEventName: 'PreInvocation' },
-    { host: 'antigravity', worldsDir, stateDir },
-  );
-  const msg2 = second.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
-  assert.match(msg2, /checkpoint #99/);
+  assert.match(turn9.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /\[Completeness Map\]/);
 });
 
-test('claude and codex post-compact hooks fire only when source is compact', async (t) => {
+test('claude and codex hooks inject map on startup only when active and full grounding on compact', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-cc-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
-  const startup = await runPostCompactHook(
-    { hook_event_name: 'SessionStart', source: 'startup' },
+  const startupEmpty = await runPostCompactHook(
+    { hook_event_name: 'SessionStart', source: 'startup', cwd: join(dir, 'proj') },
     { host: 'claude', worldsDir: dir },
   );
-  assert.deepEqual(startup, {});
+  assert.deepEqual(startupEmpty, {});
 
-  const compactClaude = await runPostCompactHook(
-    { hook_event_name: 'SessionStart', source: 'compact' },
+  await mkdir(join(dir, 'proj'), { recursive: true });
+  await writeFile(join(dir, 'proj', 'work.map.md'), '# Work\n- [ ] Real check | Verify: live run\n', 'utf8');
+
+  const startupWithMap = await runPostCompactHook(
+    { hook_event_name: 'SessionStart', source: 'startup', cwd: join(dir, 'proj') },
     { host: 'claude', worldsDir: dir },
   );
-  assert.equal(compactClaude.hookSpecificOutput?.hookEventName, 'SessionStart');
-  assert.match(compactClaude.hookSpecificOutput?.additionalContext ?? '', /Post-Compact Grounding/);
+  assert.match(startupWithMap.hookSpecificOutput?.additionalContext ?? '', /Real check/);
 
   const compactCodex = await runPostCompactHook(
-    { hook_event_name: 'SessionStart', source: 'compact' },
+    { hook_event_name: 'SessionStart', source: 'compact', cwd: join(dir, 'proj') },
     { host: 'codex', worldsDir: dir },
   );
-  assert.equal(compactCodex.hookSpecificOutput?.hookEventName, 'SessionStart');
-  assert.match(compactCodex.hookSpecificOutput?.additionalContext ?? '', /SKILL\.md/);
+  const ctx = compactCodex.hookSpecificOutput?.additionalContext ?? '';
+  assert.match(ctx, /Post-Compact Grounding/);
+  assert.match(ctx, /Real check/);
 });
 
-test('CLI ghostship hook post-compact handles JSON stdin and outputs valid JSON', async (t) => {
+test('convergence Stop hook blocks premature completion once and allows honest stops', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-stop-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const worldsDir = join(dir, 'worlds');
+  const stateDir = join(dir, 'state');
+  await mkdir(join(worldsDir, 'game-proj'), { recursive: true });
+  await mkdir(stateDir, { recursive: true });
+  await writeFile(
+    join(worldsDir, 'game-proj', 'stance.map.md'),
+    '# Stance\nAsk: Fix idle stance on all actors\n- [ ] Back-of-head hair coverage | Verify: rear close-up\n',
+    'utf8',
+  );
+
+  const transcript = join(dir, 'transcript.jsonl');
+  await writeFile(
+    transcript,
+    JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'All done! Everything works great.' }) + '\n',
+    'utf8',
+  );
+
+  // Legitimate stop -> silent
+  const allowed = await runStopHook(
+    {
+      conversationId: 'stop-1',
+      transcriptPath: transcript,
+      cwd: join(dir, 'game-proj'),
+      terminationReason: 'NO_TOOL_CALL',
+      fullyIdle: true,
+    },
+    {
+      host: 'antigravity',
+      worldsDir,
+      stateDir,
+      decisionClient: async () => ({ verdict: 'legitimate_stop', blockProb: 0.08 }),
+    },
+  );
+  assert.deepEqual(allowed, {});
+
+  // Premature completion -> blocks with decision="continue" and lists unresolved node
+  const blockedAgy = await runStopHook(
+    {
+      conversationId: 'stop-1',
+      transcriptPath: transcript,
+      cwd: join(dir, 'game-proj'),
+      terminationReason: 'NO_TOOL_CALL',
+      fullyIdle: true,
+    },
+    {
+      host: 'antigravity',
+      worldsDir,
+      stateDir,
+      decisionClient: async () => ({ verdict: 'premature_completion', blockProb: 0.92 }),
+    },
+  );
+  assert.equal(blockedAgy.decision, 'continue');
+  assert.match(blockedAgy.reason, /Back-of-head hair coverage/);
+
+  // Same reply/map state does not loop forever
+  const secondTry = await runStopHook(
+    {
+      conversationId: 'stop-1',
+      transcriptPath: transcript,
+      cwd: join(dir, 'game-proj'),
+      terminationReason: 'NO_TOOL_CALL',
+      fullyIdle: true,
+    },
+    {
+      host: 'antigravity',
+      worldsDir,
+      stateDir,
+      decisionClient: async () => ({ verdict: 'premature_completion', blockProb: 0.92 }),
+    },
+  );
+  assert.deepEqual(secondTry, {});
+
+  // Claude / Codex returns decision="block"
+  const blockedClaude = await runStopHook(
+    {
+      session_id: 'cc-1',
+      cwd: join(dir, 'game-proj'),
+      last_assistant_message: 'Done, everything is ready!',
+    },
+    {
+      host: 'claude',
+      worldsDir,
+      stateDir,
+      decisionClient: async () => ({ verdict: 'premature_completion', blockProb: 0.88 }),
+    },
+  );
+  assert.equal(blockedClaude.decision, 'block');
+  assert.match(blockedClaude.reason, /Back-of-head hair coverage/);
+});
+
+test('CLI ghostship hook post-compact and ghostship map status handle inputs cleanly', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-cli-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+
+  await mkdir(join(dir, 'demo'), { recursive: true });
+  const mapPath = join(dir, 'demo', 'core.map.md');
+  await writeFile(mapPath, '# Core\n- [ ] First check | Verify: run probe\n', 'utf8');
+
+  const mapRes = await runCli(['map', 'status', mapPath]);
+  assert.equal(mapRes.code, 0, mapRes.stderr);
+  assert.match(mapRes.stdout, /First check/);
 
   const transcript = join(dir, 'transcript.jsonl');
   await writeFile(transcript, JSON.stringify({ step_index: 12, type: 'CHECKPOINT' }) + '\n', 'utf8');
 
   const res = await runCli(
     ['hook', 'post-compact', '--host', 'antigravity', '--worlds-dir', dir, '--state-dir', dir],
-    JSON.stringify({ conversationId: 'cli-test', transcriptPath: transcript }),
+    JSON.stringify({ conversationId: 'cli-test', transcriptPath: transcript, cwd: join(dir, 'demo') }),
   );
   assert.equal(res.code, 0, res.stderr);
   const parsed = JSON.parse(res.stdout);
-  assert.match(parsed.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /checkpoint #12/);
+  const injected = parsed.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+  assert.match(injected, /checkpoint #12/);
+  assert.match(injected, /First check/);
 });
