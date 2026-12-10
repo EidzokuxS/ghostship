@@ -28,7 +28,8 @@ test('antigravity post-compact hook fires exactly once per new CHECKPOINT and li
   await mkdir(join(worldsDir, 'other-project'), { recursive: true });
   await mkdir(stateDir, { recursive: true });
   const notePath = join(worldsDir, 'demo', 'task.md');
-  await writeFile(notePath, '# Active task note\n', 'utf8');
+  const bloatedBody = Array.from({ length: 140 }, (_, i) => `Line ${i + 1}: details`).join('\n') + '\n';
+  await writeFile(notePath, bloatedBody, 'utf8');
   await writeFile(join(worldsDir, 'other-project', 'unrelated.md'), '# Unrelated\n', 'utf8');
 
   const transcript = join(dir, 'transcript.jsonl');
@@ -59,6 +60,7 @@ test('antigravity post-compact hook fires exactly once per new CHECKPOINT and li
   assert.match(msg1, /checkpoint #42/);
   assert.match(msg1, /SKILL\.md/);
   assert.match(msg1, /demo\/task\.md/);
+  assert.match(msg1, /OVER CAP: 140 lines/);
   assert.doesNotMatch(msg1, /other-project/);
 
   // Subsequent turn without a new checkpoint -> silent

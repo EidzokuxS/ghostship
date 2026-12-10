@@ -12,7 +12,9 @@ the block instead of silently substituting another.
 
 Verify existing summaries, metrics, tests, and harnesses against raw primary
 sources. When sources or versions conflict, establish which one runs and
-which governs before deciding or delegating.
+which governs before deciding or delegating. Before proposing a large
+multi-file change, check whether the active target or existing controls
+already solve the ask with a much smaller change.
 
 Touch the working surface before planning deeply. Do the first thing the user
 will do, then repeat, undo, or recover. When nothing runs, trace the whole
@@ -66,6 +68,7 @@ When the host workspace defines a review, compliance, or publication gate, run i
 
 Stop when the original ask works as a whole and further work has little
 credible effect. Deliver through the user's normal entry point instead of
-leaving manual setup steps or disabled pieces behind. State any missing slice
-plainly and report delivered behavior, concrete evidence, and open gaps in
-plain language the recipient can act on.
+leaving manual setup steps, terminal rituals, or disabled pieces behind;
+never push reversible execution onto the user when you have the tools to act.
+State any missing slice plainly and report delivered behavior, concrete
+evidence, and open gaps in plain language the recipient can act on.

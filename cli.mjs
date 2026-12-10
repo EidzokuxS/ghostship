@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { manageSkills } from './lib/install.mjs';
+import { calibrateDataset, DEFAULT_DECISION_MODEL, scoreCase } from './lib/eval.mjs';
 import { runPostCompactHook } from './lib/hook.mjs';
 import { listSkills, pruneSkills, removeSkill, rollbackSkill, saveSkill, showSkill } from './lib/skills.mjs';
 import { diffMetrics, diffSnapshots, strip, sweep } from './lib/sense.mjs';
@@ -24,6 +25,9 @@ const help = [
   'ghostship skill remove <name> [--purge] [--dir <path>] [--json]',
   '',
   'ghostship hook post-compact --host <antigravity|claude|codex> [--worlds-dir <path>]',
+  '',
+  'ghostship eval calibrate <dataset.jsonl> [--threshold 0.55] [--holdout 0.35] [--model gpt-6-luna] [--json]',
+  'ghostship eval check --ask <text> [--file <path> | --text <text>] [--threshold 0.55] [--json]',
   '',
   'ghostship sense strip --url <url> --out <dir>',
   '  [--frames 8] [--interval 200] [--viewport 1280x720] [--script <file>]',
@@ -209,6 +213,63 @@ async function runHookCommand(args) {
   process.stdout.write(JSON.stringify(output) + '\n');
 }
 
+async function runEvalCommand(args) {
+  const [verb, ...rest] = args;
+  if (verb === 'calibrate') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      options: { threshold: string, holdout: string, model: string, json: boolean },
+      allowPositionals: true,
+    });
+    if (positionals.length !== 1) throw new Error('eval calibrate requires one JSONL dataset path.');
+    const threshold = values.threshold ? Number(values.threshold) : 0.55;
+    const holdoutRatio = values.holdout ? Number(values.holdout) : 0.35;
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new Error('--threshold must be between 0 and 1.');
+    if (!Number.isFinite(holdoutRatio) || holdoutRatio < 0 || holdoutRatio >= 1) throw new Error('--holdout must be in [0, 1).');
+    const result = await calibrateDataset(resolve(positionals[0]), {
+      threshold,
+      holdoutRatio,
+      model: values.model ?? DEFAULT_DECISION_MODEL,
+    });
+    if (values.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    const fmt = (m) => `acc=${(m.accuracy * 100).toFixed(1)}% prec=${(m.precision * 100).toFixed(1)}% rec=${(m.recall * 100).toFixed(1)}% f1=${(m.f1 * 100).toFixed(1)}% (tp=${m.tp} fp=${m.fp} tn=${m.tn} fn=${m.fn})`;
+    console.log(`Dataset SHA256: ${result.sha256}`);
+    console.log(`Overall (${result.counts.total}): ${fmt(result.overall)}`);
+    console.log(`Train   (${result.counts.train}): ${fmt(result.train)}`);
+    console.log(`Holdout (${result.counts.holdout}): ${fmt(result.holdout)}`);
+    if (result.disagreements.length) {
+      console.log(`Disagreements (${result.disagreements.length}):`);
+      for (const d of result.disagreements) {
+        console.log(`  ${d.id} actual=${d.label} pred=${d.predicted} verdict=${d.verdict} prob=${d.defectProb} det=${d.deterministicHits.join(',') || '-'} | ${d.thread_title}`);
+      }
+    }
+    return;
+  }
+  if (verb === 'check') {
+    const { values } = parseArgs({
+      args: rest,
+      options: { ask: string, file: string, text: string, threshold: string, model: string, json: boolean },
+    });
+    const threshold = values.threshold ? Number(values.threshold) : 0.55;
+    let outputText = values.text;
+    if (values.file) outputText = await readFile(resolve(values.file), 'utf8');
+    else if (outputText === undefined && !process.stdin.isTTY) outputText = await readStdinText();
+    if (!outputText?.trim()) throw new Error('eval check requires --file, --text, or stdin.');
+    const result = await scoreCase(
+      { id: 'check', label: 'unknown', prior_user_ask: values.ask ?? '', assistant_output: outputText },
+      { threshold, model: values.model ?? DEFAULT_DECISION_MODEL },
+    );
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(`${result.predicted} verdict=${result.verdict} prob=${result.defectProb} det=${result.deterministicHits.join(',') || '-'}`);
+    if (result.predicted === 'fail') process.exitCode = 1;
+    return;
+  }
+  throw new Error('See ghostship --help for eval commands.');
+}
+
 async function main(args) {
   if (!args.length || args.includes('--help') || args.includes('-h')) {
     console.log(help);
@@ -217,6 +278,7 @@ async function main(args) {
   if (args[0] === 'install' || args[0] === 'uninstall') return changeSkills(args[0], args.slice(1));
   if (args[0] === 'skill') return runSkillCommand(args.slice(1));
   if (args[0] === 'hook') return runHookCommand(args.slice(1));
+  if (args[0] === 'eval') return runEvalCommand(args.slice(1));
   const [noun, verb, ...flags] = args;
   if (noun !== 'sense' || !Object.hasOwn(commands, verb)) throw new Error('See ghostship --help for commands.');
   const { values, positionals } = parseArgs({ args: flags, options: commands[verb],

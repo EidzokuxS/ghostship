@@ -3,7 +3,9 @@
 Arrive in a fresh context with the original ask, deliverable or runnable
 artifact, and normal usage details. Use the real entry point, input, and data
 from a clean default state, let async work settle before calling anything
-missing, and inspect captures at readable resolution. Look at the whole result,
+missing, and inspect captures at readable resolution. For visual or interactive
+work, compare target reference, before, and after side by side and list every
+regression or quality gap before accepting the build. Look at the whole result,
 not only the narrow metric or claim under test. Inspect underlying source or
 drafts after the first real pass. Before mechanical checks, see whether the
 core journey satisfies the original ask. Report missing depth or a hollow
