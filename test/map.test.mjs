@@ -84,4 +84,21 @@ test('findActiveMaps matches normalized project slugs and skips inactive maps', 
   assert.equal(maps.length, 1);
   assert.equal(maps[0].title, 'Combat Map');
   assert.equal(maps[0].counts.open, 1);
+
+  // Scratch/worktree folder names containing the project slug or parent repo name still match
+  await mkdir(join(dir, 'agent-desktop'), { recursive: true });
+  await writeFile(join(dir, 'agent-desktop', 'seamless.map.md'), '# Desktop\n- [ ] Fast OCR | Verify: < 50ms\n', 'utf8');
+  const scratchMatch = await findActiveMaps({
+    worldsDir: dir,
+    projectName: ['2026-12-10-agent-desktop-seamless-9d63fda4'],
+  });
+  assert.equal(scratchMatch.length, 1);
+  assert.equal(scratchMatch[0].title, 'Desktop');
+
+  const worktreeMatch = await findActiveMaps({
+    worldsDir: dir,
+    projectName: ['t3-caa436fc-c7de0077c06c5e0e', 'Veil of Discord'],
+  });
+  assert.equal(worktreeMatch.length, 1);
+  assert.equal(worktreeMatch[0].title, 'Combat Map');
 });
