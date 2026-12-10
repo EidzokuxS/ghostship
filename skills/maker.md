@@ -30,4 +30,8 @@ Verify material claims, calculations, and side effects against primary sources o
 
 Audit the diff and reported actions against the authorized scope. Fix confirmed defects and rerun affected checks.
 
-When updating `.map.md` for your assigned nodes, move completed work to `- [~]` with `| Proof: <path/command>` so Hand knows it is ready for fresh independent Stranger verification. Never self-certify major user-facing nodes as `- [x]` when an independent Stranger pass is required. Return the deliverable or commit SHA, concrete evidence, reproduction steps, any newly discovered child nodes, and any unverified behavior.
+### Atomic sub-world commits
+
+Commit each coherent sub-world cleanly as soon as its focused micro-check passes - never accumulate multiple unrelated sub-worlds into one massive commit at the end of a long session. Each commit must leave the project runnable, pass its targeted check, and be small enough to review or revert on its own.
+
+When updating `.map.md` for your assigned nodes, move completed work to `- [~]` with `| Proof: commit <sha> + <path/command>` so Hand knows it is ready for fresh independent Stranger verification. Never self-certify major user-facing nodes as `- [x]` when an independent Stranger pass is required. Return the deliverable or commit SHA, concrete evidence, reproduction steps, any newly discovered child nodes, and any unverified behavior.

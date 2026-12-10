@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runPostCompactHook, runStopHook } from '../lib/hook.mjs';
+import { inspectUncommittedSprawl, runPostCompactHook, runStopHook } from '../lib/hook.mjs';
 
 const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
@@ -241,4 +241,31 @@ test('CLI ghostship hook post-compact and ghostship map status handle inputs cle
   const injected = parsed.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
   assert.match(injected, /checkpoint #12/);
   assert.match(injected, /First check/);
+});
+
+test('inspectUncommittedSprawl nudges only when dirty working tree exceeds sub-world commit thresholds', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-sprawl-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
+  await writeFile(join(dir, 'app.js'), 'export const x = 1;\n', 'utf8');
+  execFileSync('git', ['add', 'app.js'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+
+  // Clean repo -> null
+  assert.equal(await inspectUncommittedSprawl(dir), null);
+
+  // Small edit -> null
+  await writeFile(join(dir, 'app.js'), 'export const x = 2;\n', 'utf8');
+  assert.equal(await inspectUncommittedSprawl(dir), null);
+
+  // Huge uncommitted sprawl -> returns counts
+  const big = Array.from({ length: 650 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n';
+  await writeFile(join(dir, 'app.js'), big, 'utf8');
+  const sprawl = await inspectUncommittedSprawl(dir);
+  assert.ok(sprawl);
+  assert.ok(sprawl.changedLines >= 600);
+  assert.equal(sprawl.dirtyFiles, 1);
 });

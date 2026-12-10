@@ -54,7 +54,13 @@ Use a fresh context for each coherent sub-world so context rot and local debuggi
 - protected neighbors, non-negotiable invariants, and any observations that falsify current behavior;
 - where to leave captures, measurements, or regression proofs.
 
-Do not starve the Maker with an arbitrary charter word limit - include every constraint needed to build the right seam cleanly. Let the Maker return newly discovered sub-problems to expand the map. Integrate or commit accepted sub-world changes onto the shared base before starting or verifying the next pass so follow-up work never branches off stale state.
+Do not starve the Maker with an arbitrary charter word limit - include every constraint needed to build the right seam cleanly. Let the Maker return newly discovered sub-problems to expand the map.
+
+### Commit discipline per sub-world
+
+Do not let multiple sub-worlds pile up in one giant uncommitted working tree and land a multi-thousand-line mega-commit at the end. Require one atomic local commit per coherent sub-world (or top-level branch of `.map.md`):
+- finish one sub-world -> run its focused micro-check -> land one clean, runnable commit on the shared base -> mark those nodes `[~]` with `| Proof: commit <sha> + <check>` -> start the next sub-world off that clean commit.
+- Keep each commit small enough for a human or Stranger to review, bisect, or revert independently.
 
 ## 4. Converge through fresh independent Stranger passes
 
