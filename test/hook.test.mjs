@@ -107,16 +107,16 @@ test('claude and codex hooks inject map on startup only when active and full gro
   assert.deepEqual(startupEmpty, {});
 
   await mkdir(join(dir, 'proj'), { recursive: true });
-  await writeFile(join(dir, 'proj', 'work.map.md'), '# Work\n- [ ] Real check | Verify: live run\n', 'utf8');
+  await writeFile(join(dir, 'proj', 'work.map.md'), '# Work\nSession: current\n- [ ] Real check | Verify: live run\n', 'utf8');
 
   const startupWithMap = await runPostCompactHook(
-    { hook_event_name: 'SessionStart', source: 'startup', cwd: join(dir, 'proj') },
+    { hook_event_name: 'SessionStart', session_id: 'current', source: 'startup', cwd: join(dir, 'proj') },
     { host: 'claude', worldsDir: dir },
   );
   assert.match(startupWithMap.hookSpecificOutput?.additionalContext ?? '', /Real check/);
 
   const compactCodex = await runPostCompactHook(
-    { hook_event_name: 'SessionStart', source: 'compact', cwd: join(dir, 'proj') },
+    { hook_event_name: 'SessionStart', session_id: 'current', source: 'compact', cwd: join(dir, 'proj') },
     { host: 'codex', worldsDir: dir },
   );
   const ctx = compactCodex.hookSpecificOutput?.additionalContext ?? '';
@@ -134,7 +134,7 @@ test('convergence Stop hook blocks premature completion once and allows honest s
   await mkdir(stateDir, { recursive: true });
   await writeFile(
     join(worldsDir, 'game-proj', 'stance.map.md'),
-    '# Stance\nAsk: Fix idle stance on all actors\n- [ ] Back-of-head hair coverage | Verify: rear close-up\n',
+    '# Stance\nSession: stop-1\nAsk: Fix idle stance on all actors\n- [ ] Back-of-head hair coverage | Verify: rear close-up\n',
     'utf8',
   );
 
@@ -201,6 +201,8 @@ test('convergence Stop hook blocks premature completion once and allows honest s
   assert.deepEqual(secondTry, {});
 
   // Claude / Codex returns decision="block"
+  await writeFile(join(worldsDir, 'game-proj', 'stance.map.md'),
+    '# Stance\nSession: cc-1\n- [ ] Back-of-head hair coverage | Verify: rear close-up\n');
   const blockedClaude = await runStopHook(
     {
       session_id: 'cc-1',
@@ -230,6 +232,7 @@ test('resume and Stop share task identity, while paired handoffs stay local and 
   await writeFile(note, 'Handoff: old\nHandoff: clicked twice, retry pending\nprivate details');
   await writeFile(join(project, 'other.map.md'), 'Session: other\n- [ ] Other task');
   await writeFile(join(project, 'legacy.map.md'), '- [ ] Previous task');
+  await writeFile(join(project, 'superseded.map.md'), 'Session: owner\nStatus: archived\n- [ ] Archived task');
   const opts = { worldsDir: dir, stateDir: dir, now: new Date(Date.now() + 96 * 3600000) };
   const input = { cwd: join(dir, 'Desk'), session_id: 'owner', conversationId: 'owner', source: 'compact' };
   for (const host of ['codex', 'claude', 'antigravity']) {
@@ -266,6 +269,11 @@ test('a fresh or ambiguous session cannot inherit another task checklist', async
   assert.match(JSON.stringify(fresh), /a\.map\.md/);
   assert.doesNotMatch(JSON.stringify(fresh), /Detailed criterion/);
   assert.deepEqual(await runPostCompactHook({ ...input, agent_type: 'stranger' }, opts), {});
+  assert.deepEqual(await runPostCompactHook({ ...input, source: 'compact', agent_type: 'stranger' }, opts), {});
+  const compact = await runPostCompactHook({ ...input, source: 'compact' }, opts);
+  assert.doesNotMatch(JSON.stringify(compact), /Detailed criterion/);
+  await runStopHook({ cwd, session_id: 'fresh', last_assistant_message: 'Ready' },
+    { ...opts, decisionClient: () => assert.fail('an unbound map cannot block Stop') });
   await writeFile(join(cwd, 'b.map.md'), '- [ ] Competing criterion');
   const ambiguous = await runPostCompactHook({ ...input, source: 'resume' }, opts);
   assert.doesNotMatch(JSON.stringify(ambiguous), /criterion/);
@@ -279,7 +287,7 @@ test('CLI ghostship hook post-compact and ghostship map status handle inputs cle
 
   await mkdir(join(dir, 'demo'), { recursive: true });
   const mapPath = join(dir, 'demo', 'core.map.md');
-  await writeFile(mapPath, '# Core\n- [ ] First check | Verify: run probe\n', 'utf8');
+  await writeFile(mapPath, '# Core\nSession: cli-test\n- [ ] First check | Verify: run probe\n', 'utf8');
 
   const mapRes = await runCli(['map', 'status', mapPath]);
   assert.equal(mapRes.code, 0, mapRes.stderr);
@@ -289,7 +297,7 @@ test('CLI ghostship hook post-compact and ghostship map status handle inputs cle
   await writeFile(transcript, JSON.stringify({ step_index: 12, type: 'CHECKPOINT' }) + '\n', 'utf8');
 
   const res = await runCli(
-    ['hook', 'post-compact', '--host', 'antigravity', '--worlds-dir', dir, '--state-dir', dir],
+    ['hook', 'post-compact', '--host', 'antigravity', '--worlds-dir', dir, '--state-dir', join(dir, 'new-state')],
     JSON.stringify({ conversationId: 'cli-test', transcriptPath: transcript, cwd: join(dir, 'demo') }),
   );
   assert.equal(res.code, 0, res.stderr);
@@ -324,6 +332,9 @@ test('inspectUncommittedSprawl nudges only when dirty working tree exceeds sub-w
   assert.ok(sprawl);
   assert.ok(sprawl.changedLines >= 600);
   assert.equal(sprawl.dirtyFiles, 1);
+  execFileSync('git', ['add', 'app.js'], { cwd: dir });
+  await writeFile(join(dir, 'app.js'), 'export const x = 1;\n');
+  assert.ok((await inspectUncommittedSprawl(dir)).changedLines >= 650);
 });
 
 test('all host adapters notice new text before staging, including an unborn branch', async (t) => {
@@ -346,4 +357,12 @@ test('all host adapters notice new text before staging, including an unborn bran
     assert.doesNotMatch(output, /private line/);
   }
   assert.equal(execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' }), '');
+  const file = join(cwd, 'new file.txt');
+  await writeFile(file, 'initial\n');
+  execFileSync('git', ['add', '--', 'new file.txt'], { cwd });
+  await writeFile(file, 'private line\n'.repeat(650));
+  assert.ok((await inspectUncommittedSprawl(cwd)).changedLines >= 650);
+  const noMap = await runPostCompactHook({ cwd, source: 'resume' },
+    { host: 'codex', worldsDir: join(dir, 'absent'), stateDir: dir });
+  assert.match(JSON.stringify(noMap), /Commit Discipline/);
 });

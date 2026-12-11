@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ensureDir } from './lib/platform.mjs';
 import { manageSkills } from './lib/install.mjs';
 import { calibrateDataset, DEFAULT_DECISION_MODEL, scoreCase } from './lib/eval.mjs';
 import { runPostCompactHook, runStopHook } from './lib/hook.mjs';
@@ -251,6 +252,7 @@ async function runHookCommand(args) {
     ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
     ...(values['state-dir'] ? { stateDir: resolve(values['state-dir']) } : {}),
   };
+  if (commonOpts.stateDir) await ensureDir(commonOpts.stateDir);
   const output = name === 'stop'
     ? await runStopHook(payload, commonOpts)
     : await runPostCompactHook(payload, commonOpts);

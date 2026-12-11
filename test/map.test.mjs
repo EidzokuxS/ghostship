@@ -63,6 +63,7 @@ test('reordering evidence cannot select a rollback, including a parent with bloc
     '# Completeness Map: Engine Loop',
     '- [x] Core loop | Verify: 60fps capture | Proof: commit 1111aaa + strip.png',
     '- [x] Audio feedback | Verify: hit sound trace | Proof: shots/audio-only.png',
+    '- [x] Second route | Verify: alternate input | Proof: commit 1111aaa + trace',
     '- [x] Input buffer | Verify: 100ms sweep | Proof: commit `2222bbb` + sweep.json',
     '- [~] Boss AI | Verify: phase transition trace | Proof: commit 3333ccc + pending stranger',
     '- [ ] Polish pass | Verify: full run',
@@ -75,7 +76,9 @@ test('reordering evidence cannot select a rollback, including a parent with bloc
   const reversed = summarizeCompletenessMap(parseCompletenessMap([title, ...sections.reverse()].join('\n')));
   for (const result of [summary, reversed]) {
     assert.equal(result.latestCleanCheckpoint, null);
-    assert.deepEqual(result.verifiedCheckpoints.map((cp) => cp.sha), ['1111aaa', '2222bbb']);
+    assert.deepEqual(result.verifiedCheckpoints.map((cp) => [cp.sha, cp.label]),
+      [['1111aaa', 'Core loop'], ['1111aaa', 'Second route'], ['2222bbb', 'Input buffer']]);
+    assert.equal(formatMapRecencyBlock(result).split('1111aaa').length, 2);
     assert.doesNotMatch(formatMapRecencyBlock(result), /Last clean checkpoint/);
   }
 });
