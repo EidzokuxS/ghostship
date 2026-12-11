@@ -44,35 +44,40 @@ test('parseCompletenessMap parses hierarchy, metadata, and detects invalid paren
   assert.equal(summary.counts.invalidParents, 1);
   assert.equal(summary.counts.unresolved, 4);
   assert.equal(summary.invalidParentClosures[0].label, 'Ground contact & stance');
-  assert.equal(summary.latestCleanCheckpoint?.sha, 'a1b2c3d');
+  assert.equal(summary.latestCleanCheckpoint, null);
   assert.equal(summary.verifiedCheckpoints.length, 1);
   assert.equal(summary.openNodes[0].breadcrumb, 'Ground contact & stance > Leg retargeting alignment');
   assert.match(summary.openNodes[0].verify, /front and profile/);
   assert.equal(summary.blockedNodes[0].blocker, 'waiting on staging server credentials');
 
   const block = formatMapRecencyBlock(summary);
-  assert.match(block, /Last clean checkpoint: commit a1b2c3d \(L7 Sole flush with floor\)/);
+  assert.match(block, /Item proof commits .*a1b2c3d/);
   assert.match(block, /Invalid parent closures/);
   assert.match(block, /Leg retargeting alignment/);
   assert.match(block, /Shield outward normal/);
   assert.match(block, /waiting on staging server credentials/);
 });
 
-test('summarizeCompletenessMap tracks latest verified commit checkpoint and ignores non-commit proofs', () => {
+test('reordering evidence cannot select a rollback, including a parent with blocked work', () => {
   const md = [
     '# Completeness Map: Engine Loop',
     '- [x] Core loop | Verify: 60fps capture | Proof: commit 1111aaa + strip.png',
     '- [x] Audio feedback | Verify: hit sound trace | Proof: shots/audio-only.png',
-    '- [x] Input buffer | Verify: 100ms sweep | Proof: commit 2222bbb + sweep.json',
+    '- [x] Input buffer | Verify: 100ms sweep | Proof: commit `2222bbb` + sweep.json',
     '- [~] Boss AI | Verify: phase transition trace | Proof: commit 3333ccc + pending stranger',
     '- [ ] Polish pass | Verify: full run',
+    '- [x] Delivery | Proof: commit acebad1',
+    '  - [!] Device | Blocker: awaiting device',
   ].join('\n');
 
   const summary = summarizeCompletenessMap(parseCompletenessMap(md));
-  assert.deepEqual(summary.verifiedCheckpoints.map((cp) => cp.sha), ['1111aaa', '2222bbb']);
-  assert.equal(summary.latestCleanCheckpoint?.sha, '2222bbb');
-  assert.equal(summary.latestCleanCheckpoint?.label, 'Input buffer');
-  assert.match(formatMapRecencyBlock(summary), /Last clean checkpoint: commit 2222bbb \(L4 Input buffer\)/);
+  const [title, ...sections] = md.split(/\n(?=- \[)/);
+  const reversed = summarizeCompletenessMap(parseCompletenessMap([title, ...sections.reverse()].join('\n')));
+  for (const result of [summary, reversed]) {
+    assert.equal(result.latestCleanCheckpoint, null);
+    assert.deepEqual(result.verifiedCheckpoints.map((cp) => cp.sha), ['1111aaa', '2222bbb']);
+    assert.doesNotMatch(formatMapRecencyBlock(result), /Last clean checkpoint/);
+  }
 });
 
 test('findActiveMaps matches normalized project slugs and skips inactive maps', async (t) => {

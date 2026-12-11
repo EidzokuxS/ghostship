@@ -60,7 +60,7 @@ Do not starve the Maker with an arbitrary charter word limit - include every con
 
 Do not let multiple sub-worlds pile up in one giant uncommitted working tree and land a multi-thousand-line mega-commit at the end. Require one atomic local commit per coherent sub-world (or top-level branch of `.map.md`):
 - finish one sub-world -> run its focused micro-check -> land one clean, runnable commit on the shared base -> mark those nodes `[~]` with `| Proof: commit <sha> + <check>` -> start the next sub-world off that clean commit.
-- Keep each commit small enough for a human or Stranger to review, bisect, or revert independently. Every verified `[x]` commit recorded in `.map.md` serves as a clean rollback checkpoint.
+- Keep each commit small enough for a human or Stranger to review, bisect, or revert independently. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
 
 ## 4. Converge through fresh independent Stranger passes
 
@@ -79,7 +79,7 @@ Do not confuse a small local bug with a broken foundation. Patching endlessly on
 
 - **Patch forward** only when Stranger confirms the core approach holds and reports a small, isolated local defect.
 - **Revert to checkpoint and re-plan** when a fresh Stranger pass exposes a structural or direction-level failure (wrong base design or donor, compounding regressions on adjacent nodes, weakened verification gates, or a second failed fix pass on the same sub-world):
-  1. Pick the last **clean checkpoint** commit from `.map.md` (`[x]` verified commit SHA) or the clean base before the failed sub-world. Never destroy user-owned or unrelated uncommitted work: branch from the clean checkpoint, work in a fresh worktree, or cleanly revert only the failed sub-world commit.
+  1. Locate the failed change in the actual checkout. Confirm the candidate base resolves uniquely to a commit on this history (`git merge-base --is-ancestor <base> HEAD`). Review intervening changes, staged and unstaged work, untracked files and independent evidence for the affected behavior together. Preserve unrelated work. If the base is uncertain, investigate from the current tree. Prefer a separate branch or worktree when authorized. Never reset a shared checkout to a proof reference.
   2. Write a concise **failure diagnosis** in `<task>.md`: what approach was tried, the exact falsifying observation from Stranger, and why that foundation failed. Discard the dead attempt's raw debug trace and rationalizations so the next pass starts clean.
   3. Dispatch a fresh Maker from that clean checkpoint with the failure diagnosis and a genuinely different plan targeting the same `| Verify:` oracles.
 - **Parallel branch exploration (optional):** On an ambiguous or high-risk sub-world where two genuinely distinct designs could satisfy the same `| Verify:` oracle, branch two fresh Makers in separate worktrees from the same clean checkpoint, run blind Stranger against both, merge only the passing branch, and discard the other.
