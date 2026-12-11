@@ -4,9 +4,9 @@ Use for any browser, desktop, mobile, terminal, spatial, animated, or game-feel 
 
 ## Layout, visual craft, and multi-angle inspection
 
-- **Flat UI surfaces:** Inspect live desktop and narrow mobile captures at every active mode and supported zoom level. Compare with the approved reference when present. Check visible on-screen state feedback, distinct action affordances, readable labels, clean focus return, zero overlap or clipping, and narrow-screen touch targets at least 44px.
+- **Flat UI surfaces:** Inspect live desktop and narrow mobile captures at every active mode and supported zoom level. Compare with the approved reference when present. Check visible on-screen state feedback, distinct action affordances, consistent visual weight, sizing, and contrast across states and adjacent controls, readable labels, clean focus return, zero overlap or clipping, and narrow-screen touch targets at least 44px.
 - **Spatial, animated, and character/world surfaces:** Never judge quality from one static front-facing view or from memory of how something "should" look. Capture a multi-angle contact sheet covering every visible side (front, back, left/right profile, three-quarter view) plus close-ups of contact points, ground clearance, joints, seams, and held or attached objects. Verify orientation, coverage (no gaps, untextured back sides, or inverted normals), and consistent results across every sibling actor or variant sharing the pipeline.
-- **Direct reference frame matching and overlay:** When unsure whether a silhouette, pose, shading, or animation actually matches the target craft bar, acquire concrete reference frames (existing reference art, footage, or extracted key frames), place reference and built frames side by side or overlaid at matching pose/phase timestamps, highlight concrete differences (limb angles, silhouette volume, contact timing, shadow boundaries), and fix those exact deltas instead of tweaking blindly.
+- **Direct reference frame matching and overlay:** When unsure whether a silhouette, pose, shading, or animation actually matches the target craft bar, acquire concrete reference frames (existing reference art, footage, or extracted key frames), place reference and built frames side by side or overlaid at matching pose/phase timestamps, highlight concrete differences (limb angles, silhouette volume, contact timing, shadow boundaries), and fix those exact deltas instead of tweaking blindly. Reuse a fast, repeatable camera and framing setup so comparisons stay matched and capture turnaround stays quick enough for tight iteration.
 
 ## Observe motion, feel, and timing
 
@@ -21,5 +21,5 @@ Compare timings and distinguishable sounds or effects during representative work
 
 ## Host and browser details
 
-- Never steal the live OS cursor, focus, or desktop unless the user asks for a visible window: virtualize pointer lock (check real unlock/resume separately), run automated GUI checks offscreen or isolated, and avoid unrequested dialogs.
+- Never steal the live OS cursor, focus, or desktop unless the user asks for a visible window: virtualize pointer lock (check real unlock/resume separately), run automated GUI checks offscreen or isolated, avoid unrequested dialogs, and check for competing GPU or GUI sessions before capturing or timing live runs.
 - WebAudio may start suspended until user activation. Combine listening with the context state and recipes recorded by `sense strip --audio`.
