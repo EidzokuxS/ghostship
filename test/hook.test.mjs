@@ -269,3 +269,25 @@ test('inspectUncommittedSprawl nudges only when dirty working tree exceeds sub-w
   assert.ok(sprawl.changedLines >= 600);
   assert.equal(sprawl.dirtyFiles, 1);
 });
+
+test('all host adapters notice new text before staging, including an unborn branch', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-new-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'fresh');
+  const worldsDir = join(dir, 'worlds');
+  await mkdir(join(worldsDir, 'fresh'), { recursive: true });
+  await mkdir(cwd);
+  execFileSync('git', ['init', '-q'], { cwd });
+  await writeFile(join(worldsDir, 'fresh', 'work.map.md'), '- [ ] Finish | Verify: direct use');
+  await writeFile(join(cwd, 'blob'), Buffer.alloc(8000));
+  assert.equal(await inspectUncommittedSprawl(cwd), null);
+  await writeFile(join(cwd, 'new file.txt'), 'private line\n'.repeat(650));
+  for (const host of ['antigravity', 'codex', 'claude']) {
+    const res = await runPostCompactHook({ cwd, source: 'resume' }, { host, worldsDir, stateDir: dir });
+    const output = JSON.stringify(res);
+    assert.match(output, /unborn.*2 untracked/);
+    assert.match(output, /Commit Discipline.*650 changed lines/);
+    assert.doesNotMatch(output, /private line/);
+  }
+  assert.equal(execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' }), '');
+});
