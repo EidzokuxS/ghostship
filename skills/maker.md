@@ -30,8 +30,10 @@ Verify material claims, calculations, and side effects against primary sources o
 
 Audit the diff and reported actions against the authorized scope. Fix confirmed defects and rerun affected checks.
 
-### Atomic sub-world commits
+### Atomic sub-world commits and checkpoint retries
 
 Commit each coherent sub-world cleanly as soon as its focused micro-check passes - never accumulate multiple unrelated sub-worlds into one massive commit at the end of a long session. Each commit must leave the project runnable, pass its targeted check, and be small enough to review or revert on its own.
+
+When dispatched after a checkpoint revert, start cleanly from the specified checkpoint commit and read Hand's concise failure diagnosis so you do not repeat the discarded approach. Build the new design cleanly against the original `| Verify:` oracles instead of re-importing discarded workarounds or loosening tests and thresholds to pass.
 
 When updating `.map.md` for your assigned nodes, move completed work to `- [~]` with `| Proof: commit <sha> + <path/command>` so Hand knows it is ready for fresh independent Stranger verification. Never self-certify major user-facing nodes as `- [x]` when an independent Stranger pass is required. Return the deliverable or commit SHA, concrete evidence, reproduction steps, any newly discovered child nodes, and any unverified behavior.
