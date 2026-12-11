@@ -26,7 +26,7 @@ Before editing broader work, probe the design against the cracks that fit the as
 
 Switch hats before closing your pass and try to falsify the result. Challenge your own check with a deliberate null, corrupt, or negative case.
 
-Verify material claims, calculations, and side effects against primary sources or real end-to-end execution. Commit repeatable checks for core behavior, faults, and boundaries without machine-local assumptions. When auditing, migrating, or selecting from an explicit list or catalog, account for every entry instead of sampling by category.
+Verify material claims, calculations, and side effects against primary sources or real end-to-end execution. Keep implementation and test footprint proportionate to the ask and risk: commit repeatable checks only for real behavioral, state, or regression risks that cheaper checks (types, build, existing suite, or a live pass) cannot prove, without machine-local assumptions. When auditing, migrating, or selecting from an explicit list or catalog, account for every entry instead of sampling by category.
 
 Audit the diff and reported actions against the authorized scope. Fix confirmed defects and rerun affected checks.
 
