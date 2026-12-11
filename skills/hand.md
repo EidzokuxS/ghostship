@@ -50,9 +50,9 @@ Rules for the map:
 
 For live visual, spatial, animated, or interactive work, load the [Interactive pack](packs/interactive.md) and choose concrete visual/behavioral references before writing visual code. Show rendered captures and matched before/after comparisons rather than text walls for visual reviews.
 
-## 3. Dispatch Makers in fresh contexts
+## 3. Build one coherent change at a time
 
-Use a fresh context for each coherent sub-world so context rot and local debugging never cause tunnel vision. Give the Maker:
+Follow the host's ownership rules. Hand can be the lead Maker. When a separate Maker is useful and allowed, start a fresh context with:
 - the verbatim user ask and exact path to the `.map.md` file;
 - the specific sub-tree of open `[ ]` nodes they own, including every `| Verify:` oracle and concrete reference;
 - protected neighbors, non-negotiable invariants, and any observations that falsify current behavior;
@@ -62,31 +62,26 @@ Do not starve the Maker with an arbitrary charter word limit - include every con
 
 ### Commit discipline per sub-world
 
-Do not let multiple sub-worlds pile up in one giant uncommitted working tree and land a multi-thousand-line mega-commit at the end. Require one atomic local commit per coherent sub-world (or top-level branch of `.map.md`):
-- finish one sub-world -> run its focused micro-check -> land one clean, runnable commit on the shared base -> mark those nodes `[~]` with `| Proof: commit <sha> + <check>` -> start the next sub-world off that clean commit.
-- Keep each commit small enough for a human or Stranger to review, bisect, or revert independently. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
+Choose a boundary you can exercise and undo on its own. Split a large branch into runnable increments before starting the next dependent change. Inspect staged, unstaged and new files for ownership. After a focused check, commit only the finished increment when permitted. Record `[~]` with the commit and check. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
 
 ## 4. Converge through fresh independent Stranger passes
 
 Never declare completion because code compiles, unit tests pass, or Maker says it looks good.
 
-For every integrated milestone, dispatch a fresh [Stranger](skills/stranger.md) context with **only** the verbatim ask, concrete references, normal entry point, built artifact, and the target nodes to verify. Withhold Maker's reasoning, justifications, and implementation guesses so observation stays blind.
+For an integrated milestone, send a fresh [Stranger](stranger.md) only the original goal, user corrections, references, build, ordinary entry point and action limits. Preserve a first impression before sharing target nodes, expected steps, implementation notes or known findings. When one brief is required, provide a pointer to the detailed checks to open only after recording the first visit.
+
+Keep one observable end-to-end outcome in the map. A useful question is what the person could decide or accomplish after the change. A measurement can improve while the experience gets worse. If a normal visit contradicts a green check, reopen the affected outcome before building on it.
 
 Review Stranger's findings and raw captures yourself:
-- Mark a node `[x]` (with `| Proof:`) **only** after fresh independent observation confirms it holds.
+- Mark a node `[x]` with `| Proof:` only for the path and build independently observed. For another entry point to the same outcome, check the real action there too. Recheck the affected path after a fix.
 - Keep iterating `Maker -> fresh Stranger -> map update` until every node in the Completeness Map is `[x]` with concrete proof.
 - If a real external blocker, missing credential, or genuine product fork stops a branch, mark those exact nodes `[!]` with `| Blocker:`.
 
-### Revert to Clean Checkpoint and Re-plan on structural failure
+### Structural failure
 
-Do not confuse a small local bug with a broken foundation. Patching endlessly on top of a failed sub-world accumulates brittle workarounds, breaks neighboring invariants, and tempts the agent to weaken `| Verify:` gates.
+Fix a local defect on a sound foundation in place. If the design itself failed, record the attempted approach, the observation that ruled it out and the next distinct idea in the work log. Repeated failure is a reason to reassess the cause. Preserve the original criteria.
 
-- **Patch forward** only when Stranger confirms the core approach holds and reports a small, isolated local defect.
-- **Revert to checkpoint and re-plan** when a fresh Stranger pass exposes a structural or direction-level failure (wrong base design or donor, compounding regressions on adjacent nodes, weakened verification gates, or a second failed fix pass on the same sub-world):
-  1. Locate the failed change in the actual checkout. Confirm the candidate base resolves uniquely to a commit on this history (`git merge-base --is-ancestor <base> HEAD`). Review intervening changes, staged and unstaged work, untracked files and independent evidence for the affected behavior together. Preserve unrelated work. If the base is uncertain, investigate from the current tree. Prefer a separate branch or worktree when authorized. Never reset a shared checkout to a proof reference.
-  2. Write a concise **failure diagnosis** in `<task>.md`: what approach was tried, the exact falsifying observation from Stranger, and why that foundation failed. Discard the dead attempt's raw debug trace and rationalizations so the next pass starts clean.
-  3. Dispatch a fresh Maker from that clean checkpoint with the failure diagnosis and a genuinely different plan targeting the same `| Verify:` oracles.
-- **Parallel branch exploration (optional):** On an ambiguous or high-risk sub-world where two genuinely distinct designs could satisfy the same `| Verify:` oracle, branch two fresh Makers in separate worktrees from the same clean checkpoint, run blind Stranger against both, merge only the passing branch, and discard the other.
+Before retrying from a different base, identify the failed change and verify the candidate in the actual checkout. Confirm it resolves uniquely to a commit on this history (`git merge-base --is-ancestor <base> HEAD`). Review intervening changes, unfinished work and independent evidence for the affected behavior together. If the base is uncertain, investigate from the current tree. Prefer a separate branch or worktree when authorized. Never reset shared work to a proof reference.
 
 ## 5. Honest stopping condition
 
@@ -94,4 +89,4 @@ Stop ONLY when either:
 1. Every node in the active Completeness Map is `[x]` with real independent evidence and the integrated experience holds up against the verbatim ask (not a hollow scaffold or tech demo), OR
 2. You report the exact remaining `[ ]`, `[~]`, and `[!]` nodes plainly with their concrete blockers.
 
-Deliver through the user's normal entry point instead of leaving manual setup steps, terminal rituals, or disabled pieces behind; never push reversible execution onto the user when you have the tools to act. Report delivered behavior, concrete evidence, and open gaps in plain language the recipient can act on instead of internal jargon. When the host workspace defines a review, compliance, or publication gate, run it directly and bring confirmed findings back to the primary artifact.
+Deliver through the normal entry point. Report what the person can do, what you observed and which gaps remain. When the host has a formal review or QA process, prepare its required charter first. Reuse the same observations for matching cases on the same build. Rerun changed or uncovered paths and any required replays. The host owns the publication decision.

@@ -6,7 +6,6 @@
   <a href="https://github.com/EidzokuxS/ghostship/releases/latest"><img src="https://img.shields.io/badge/release-v0.5.0-5eead4?style=flat-square&labelColor=0d1117" alt="Release v0.5.0" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.13-f0f6fc?style=flat-square&labelColor=0d1117" alt="Node 22.13+" />
   <img src="https://img.shields.io/badge/runtime%20deps-0-f59e0b?style=flat-square&labelColor=0d1117" alt="Zero runtime dependencies" />
-  <a href="skills/maker.md"><img src="https://img.shields.io/badge/builder%20skill-60%20lines-5eead4?style=flat-square&labelColor=0d1117" alt="60-line builder skill" /></a>
 </p>
 
 **Ghostship** is a small skill pack and zero-dependency CLI for coding agents (Codex, Claude Code, Antigravity / T3 Code, and Agents).
@@ -19,7 +18,7 @@ It gives an agent a simple working loop: keep notes outside the target repo, che
 
 Three things usually break down on harder agent tasks:
 
-- **Bloated prompts get ignored.** When skill files turn into huge lists of one-off rules from old bugs, agents skim past them and waste context. Ghostship caps file sizes (`40` lines for the index, `120` for roles, `60` for packs) and tests that narrow project-specific rules do not creep into the core skills.
+- **Bloated prompts get ignored.** When skill files turn into huge lists of one-off rules from old bugs, agents skim past them and waste context. Keep the shared skills focused on recurring problems. Tests catch narrow project vocabulary in the core.
 - **Agents miss their own mistakes.** The session that wrote the code rarely spots its own wrong assumptions, and sometimes the existing test script itself is broken or misleading. Ghostship checks the test/evaluation setup first and hands non-trivial work to a fresh **Stranger** session that has never seen the implementation notes.
 - **Mocks hide runtime bugs.** Passing unit tests will not catch a broken WebGL shader, clipped UI, stuck focus, or input lag. `ghostship sense` opens the running app in headless Chrome and records screenshots, timings, state graphs, and console errors.
 
@@ -37,7 +36,7 @@ For larger or riskier work, Ghostship splits the work into four steps:
 
 1. **Hand** reads the primary files, checks whether the existing tests or reports can be trusted, and keeps short task notes outside the repo under `~/.ghostship/worlds/<project>/<task>.md`.
 2. **Maker** builds the change, runs tests plus `ghostship sense`, checks the live output, and leaves a clean local commit.
-3. **Fresh Stranger** starts with a blank context (no Maker notes), uses the finished artifact like a first-time user, and reports concrete bugs with repro steps.
+3. **Fresh Stranger** tries the normal entry point with only the user's goal and constraints. After recording what happened, they check the detailed criteria and any missed routes.
 4. **Maker** fixes the confirmed bugs, adds regression tests, and checks the running build again.
 
 Between runs, **Dream** runs offline (`Light -> Deep -> REM`) to keep only universal rules in the core files and route recurring stack- or workflow-specific procedures into on-demand local skills (`~/.ghostship/skills/<slug>/SKILL.md`).
@@ -91,25 +90,46 @@ Browser commands (`strip`, `sweep`, `fuzz`) reuse an existing `playwright` or `p
 
 ---
 
+## Resume a task
+
+Keep two readable files in `~/.ghostship/worlds/<project>/`. The map describes the outcome. The work log records what happened. For example, in `export.map.md`:
+
+```markdown
+# Export a readable report
+Session: <current thread ID>
+Ask: I need to share the report with a colleague.
+- [~] Recipient can open the saved report | Verify: open it independently | Proof: commit 138abcf + sample
+```
+
+In `export.md`:
+
+```markdown
+Handoff: The recipient needs the original column order. Export completed on 138abcf. Reopen the result and check the headings.
+```
+
+Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line if unknown. On transfer, confirm the current ask and update the binding. Mark old plans `Status: paused` or `Status: archived`. The hook uses the paired log's last short Handoff line locally. Keep credentials and raw output out of it. Check the latest command result after interruptions.
+
+Run `ghostship map status --project <project>` to locate unfinished maps, or pass one file directly. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
+
 ## Roles & Packs
 
-Every session starts at [SKILL.md](SKILL.md) (`34/40` lines) and loads only the files needed for the task:
+Every session starts at [SKILL.md](SKILL.md) and loads only the files needed for the task:
 
-| Role | File | Cap | What it covers |
-|---|---|---:|---|
-| **Index** | [SKILL.md](SKILL.md) | 40 | Entry point, fast-path skip rule, and when to call a fresh Stranger |
-| **Hand** | [skills/hand.md](skills/hand.md) | 120 | Scoping the task, auditing tests/sources, external task notes |
-| **Maker** | [skills/maker.md](skills/maker.md) | 120 | Building one piece cleanly and verifying it (`60` lines) |
-| **Stranger** | [skills/stranger.md](skills/stranger.md) | 120 | Cold-start testing from a fresh context |
-| **Refine** | [skills/refine.md](skills/refine.md) | 120 | Improving a specific part in place |
-| **Dream** | [skills/dream.md](skills/dream.md) | 120 | Offline consolidation (`Light -> Deep -> REM`) and pruning |
+| Role | File | What it covers |
+|---|---|---|
+| **Index** | [SKILL.md](SKILL.md) | Entry point, fast-path skip rule, and when to call a fresh Stranger |
+| **Hand** | [skills/hand.md](skills/hand.md) | Scoping the task, auditing tests/sources, external task notes |
+| **Maker** | [skills/maker.md](skills/maker.md) | Building one piece cleanly and verifying it |
+| **Stranger** | [skills/stranger.md](skills/stranger.md) | Cold-start testing from a fresh context |
+| **Refine** | [skills/refine.md](skills/refine.md) | Improving a specific part in place |
+| **Dream** | [skills/dream.md](skills/dream.md) | Offline consolidation (`Light -> Deep -> REM`) and pruning |
 
-| Optional Pack | File | Cap | When to open |
-|---|---|---:|---|
-| **Interactive** | [skills/packs/interactive.md](skills/packs/interactive.md) | 60 | Layout, input latency, animations, canvas/WebGL, and timing |
-| **Verify** | [skills/packs/verify.md](skills/packs/verify.md) | 60 | End-to-end user journeys |
-| **Formal** | [skills/packs/formal.md](skills/packs/formal.md) | 60 | State machines, invariants, deadlocks, and TLC model checking |
-| **Gardening** | [skills/packs/gardening.md](skills/packs/gardening.md) | 60 | Replacing recurring workarounds with proper fixes |
+| Optional Pack | File | When to open |
+|---|---|---|
+| **Interactive** | [skills/packs/interactive.md](skills/packs/interactive.md) | Layout, input latency, animations, canvas/WebGL, and timing |
+| **Verify** | [skills/packs/verify.md](skills/packs/verify.md) | End-to-end user journeys |
+| **Formal** | [skills/packs/formal.md](skills/packs/formal.md) | State machines, invariants, deadlocks, and TLC model checking |
+| **Gardening** | [skills/packs/gardening.md](skills/packs/gardening.md) | Replacing recurring workarounds with proper fixes |
 
 ### Local Procedural Skills (`ghostship skill`)
 
@@ -146,7 +166,7 @@ ghostship skill prune --days 30 --apply             # archive unused stale skill
 npm test
 ```
 
-`test/domain.test.mjs` checks that `package.json` stays at zero runtime dependencies, line caps hold (`40` / `120` / `60`), core skills stay free of narrow project-specific rules, and wording stays domain-agnostic.
+`test/domain.test.mjs` checks that `package.json` stays at zero runtime dependencies, core skills stay free of narrow project-specific rules, and wording stays domain-agnostic.
 
 ---
 

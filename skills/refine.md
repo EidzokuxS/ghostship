@@ -35,7 +35,7 @@ Keep shared task notes outside the repo at
 
 ## 4. Give the Maker a focused pass
 
-Launch one fresh Maker context for the core seam. Give it the verbatim ask,
+Have the lead Maker or a permitted fresh Maker use the verbatim ask,
 the baseline evidence, the scout map, the protected neighbors, and the exact
 real check to repeat on the new build. Ask for an atomic commit and live
 evidence.
@@ -45,9 +45,9 @@ for the result to feel genuinely complete.
 
 ## 5. Attack, verify siblings, and compare
 
-Prefer a fresh Stranger for the changed capability. The [index](../SKILL.md)
-defines when a separate context is required. Otherwise the Maker can switch
-posture after editing and follow the user's path.
+For material changes give a fresh [Stranger](stranger.md) the goal and
+ordinary entry point before disclosing the baseline and detailed checks.
+For a narrow local fix, follow the [index](../SKILL.md) fast path.
 Probe unexpected failures and recovery beyond the cases used during editing.
 
 Smoke-test the directly affected siblings and repeat the full baseline spread

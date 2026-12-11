@@ -32,8 +32,8 @@ Audit the diff and reported actions against the authorized scope. Fix confirmed 
 
 ### Atomic sub-world commits and checkpoint retries
 
-Commit each coherent sub-world cleanly as soon as its focused micro-check passes - never accumulate multiple unrelated sub-worlds into one massive commit at the end of a long session. Each commit must leave the project runnable, pass its targeted check, and be small enough to review or revert on its own.
+Before expanding into another part, check whether a person can use the current change on its own. Inspect new files alongside the diff. Split independent changes into runnable increments, each with a focused check and its own commit when permitted. Leave unrelated edits untouched.
 
-When dispatched after a checkpoint revert, start cleanly from the specified checkpoint commit and read Hand's concise failure diagnosis so you do not repeat the discarded approach. Build the new design cleanly against the original `| Verify:` oracles instead of re-importing discarded workarounds or loosening tests and thresholds to pass.
+For a new attempt, verify the agreed base, read the failure diagnosis and try a different approach using the original criteria. Preserve unfinished work.
 
-When updating `.map.md` for your assigned nodes, move completed work to `- [~]` with `| Proof: commit <sha> + <path/command>` so Hand knows it is ready for fresh independent Stranger verification. Never self-certify major user-facing nodes as `- [x]` when an independent Stranger pass is required. Return the deliverable or commit SHA, concrete evidence, reproduction steps, any newly discovered child nodes, and any unverified behavior.
+Mark completed work `[~]` with `| Proof: commit <sha> + <path/command>` or the observed artifact and check. Describe what changed and what awaits independent observation. Update the paired log's `Handoff:` with the latest completed check and remaining question before moving on. Return evidence, reproduction steps and newly discovered gaps to Hand.

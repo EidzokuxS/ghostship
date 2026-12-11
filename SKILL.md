@@ -12,7 +12,7 @@ Start from the exact user ask and the real running surface. Keep a fast path:
 For any ambitious, open-ended, visual/interactive, or multi-part problem:
 1. **Unfold the Problem World first** into a living Completeness Map (`~/.ghostship/worlds/<project>/<task>.map.md`) using multiple independent lenses before writing broad code. Keep progress logs and commit history in a separate `<task>.md` file so status notes never overwrite the goal map.
 2. **Turn subjective quality into falsifiable criteria.** Every leaf node in the map states an observable or measurable `| Verify:` check so progress converges on real evidence rather than guesswork.
-3. **Recurse into sub-worlds in fresh contexts.** Expand complex nodes into child `- [ ]` nodes, assign coherent sub-worlds to fresh Maker contexts, and close nodes only through fresh independent [Stranger](skills/stranger.md) verification.
+3. **Work in reviewable increments.** Expand complex nodes as new risks appear. Follow host ownership rules for Maker work. Give a fresh [Stranger](skills/stranger.md) the user's goal and normal entry point first. Share the detailed checks after the first observation. Close nodes only on independent evidence for the actual result.
 
 ## Roles
 
@@ -32,6 +32,6 @@ Open the packs that match the active problem:
 
 Local state and CLI helpers:
 - Completeness Maps: `~/.ghostship/worlds/<project>/<task>.map.md` (check open tree with `ghostship map status`).
-- Work logs: `~/.ghostship/worlds/<project>/<task>.md` (separate from the map).
+- Work logs: `~/.ghostship/worlds/<project>/<task>.md`. Hand keeps a short `Handoff:` in that log and binds the matching map with `Session:` when a stable ID is available.
 - On-demand procedural skills: `ghostship skill list --query <topic>` and `ghostship skill show <name>` when entering a recurring stack or workflow.
 - Live surface evidence: [ghostship sense](README.md#sense) (`strip`, `sweep`, `fuzz`, `diff`, `statechart`, `slop`).
