@@ -28,7 +28,7 @@ test('antigravity post-compact hook injects actual open Completeness Map nodes w
   await mkdir(join(worldsDir, 'other-project'), { recursive: true });
   await mkdir(stateDir, { recursive: true });
 
-  const logPath = join(worldsDir, 'demo-app', 'task.md');
+  const logPath = join(worldsDir, 'demo-app', 'combat.md');
   const longLog = Array.from({ length: 160 }, (_, i) => `Line ${i + 1}: log details`).join('\n') + '\n';
   await writeFile(logPath, longLog, 'utf8');
 
@@ -37,6 +37,7 @@ test('antigravity post-compact hook injects actual open Completeness Map nodes w
     mapPath,
     [
       '# Completeness Map: Combat Feel',
+      'Session: conv-1',
       'Ask: Make combat snappy and lethal.',
       '- [~] Hitstop and knockback | Verify: 60ms strip capture',
       '- [ ] Death-to-retry latency <= 500ms | Verify: sweep timing trace',
@@ -82,7 +83,7 @@ test('antigravity post-compact hook injects actual open Completeness Map nodes w
   const msg1 = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
   assert.match(msg1, /checkpoint #42/);
   assert.match(msg1, /SKILL\.md/);
-  assert.match(msg1, /demo-app\/task\.md/);
+  assert.match(msg1, /demo-app\/combat\.md/);
   assert.doesNotMatch(msg1, /OVER CAP/);
   assert.match(msg1, /Hitstop and knockback/);
   assert.match(msg1, /Death-to-retry latency/);
@@ -215,6 +216,61 @@ test('convergence Stop hook blocks premature completion once and allows honest s
   );
   assert.equal(blockedClaude.decision, 'block');
   assert.match(blockedClaude.reason, /Back-of-head hair coverage/);
+});
+
+test('resume and Stop share task identity, while paired handoffs stay local and outlive age cutoffs', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-resume-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const project = join(dir, 'desk');
+  await mkdir(project);
+  const map = join(project, 'my.map.md');
+  const note = join(project, 'my.md');
+  const owned = 'Session: owner\n- [~] Current task | Verify: direct use';
+  await writeFile(map, owned);
+  await writeFile(note, 'Handoff: old\nHandoff: clicked twice, retry pending\nprivate details');
+  await writeFile(join(project, 'other.map.md'), 'Session: other\n- [ ] Other task');
+  await writeFile(join(project, 'legacy.map.md'), '- [ ] Previous task');
+  const opts = { worldsDir: dir, stateDir: dir, now: new Date(Date.now() + 96 * 3600000) };
+  const input = { cwd: join(dir, 'Desk'), session_id: 'owner', conversationId: 'owner', source: 'compact' };
+  for (const host of ['codex', 'claude', 'antigravity']) {
+    const res = JSON.stringify(await runPostCompactHook({ ...input, invocationNum: 1 }, { ...opts, host }));
+    assert.match(res, /Current task/);
+    assert.match(res, /clicked twice/);
+    assert.doesNotMatch(res, /Other task|Previous task|private details|Handoff: old/);
+  }
+  await writeFile(note, 'Handoff: second observation');
+  const updated = await runPostCompactHook({ ...input, invocationNum: 2 }, opts);
+  assert.match(JSON.stringify(updated), /second observation/);
+  const decisions = [];
+  const stop = () => runStopHook({ ...input, last_assistant_message: 'Ready' },
+    { ...opts, host: 'codex', decisionClient: async ({ mapBlock }) => decisions.push(mapBlock) });
+  await stop();
+  assert.match(decisions[0], /Current task/);
+  assert.doesNotMatch(decisions[0], /Other task|Previous task|second observation/);
+  await writeFile(map, owned.replace('[~]', '[x]'));
+  await stop();
+  await writeFile(map, 'Status: paused\n' + owned);
+  await stop();
+  assert.equal(decisions.length, 1);
+});
+
+test('a fresh or ambiguous session cannot inherit another task checklist', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-selection-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'desk');
+  await mkdir(cwd);
+  const opts = { worldsDir: dir, stateDir: dir, host: 'codex' };
+  await writeFile(join(cwd, 'a.map.md'), '- [ ] Detailed criterion');
+  const input = { cwd, source: 'startup', session_id: 'fresh' };
+  const fresh = await runPostCompactHook(input, opts);
+  assert.match(JSON.stringify(fresh), /a\.map\.md/);
+  assert.doesNotMatch(JSON.stringify(fresh), /Detailed criterion/);
+  assert.deepEqual(await runPostCompactHook({ ...input, agent_type: 'stranger' }, opts), {});
+  await writeFile(join(cwd, 'b.map.md'), '- [ ] Competing criterion');
+  const ambiguous = await runPostCompactHook({ ...input, source: 'resume' }, opts);
+  assert.doesNotMatch(JSON.stringify(ambiguous), /criterion/);
+  await runStopHook({ ...input, last_assistant_message: 'Ready' },
+    { ...opts, decisionClient: () => assert.fail('no Stop decision for ambiguous work') });
 });
 
 test('CLI ghostship hook post-compact and ghostship map status handle inputs cleanly', async (t) => {

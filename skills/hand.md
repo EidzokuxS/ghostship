@@ -23,6 +23,10 @@ Before broad implementation, run 2 to 3 independent unfolding passes (fresh shor
 
 Synthesize the results into a **Completeness Map** at `~/.ghostship/worlds/<project>/<task>.map.md`. Keep commit logs, command outputs, and session history in a separate work log (`~/.ghostship/worlds/<project>/<task>.md`) so progress notes never overwrite the goal map.
 
+Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. Mark superseded plans `Status: archived` and paused ones `Status: paused`. Preserve the history.
+
+After a consequential check, correction or change of direction, update one short `Handoff:` line in the paired log. Include the latest correction, observed build, result and remaining question. Keep secrets out. On return compare that note against the actual checkout, unfinished work and most recent command result. A pause can arrive between tool completion and a map update.
+
 ### Completeness Map format (plain Markdown, no artificial line limit)
 
 ```markdown

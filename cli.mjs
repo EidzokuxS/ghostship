@@ -212,8 +212,8 @@ async function runMapCommand(args) {
     maps = await findActiveMaps({
       ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
       projectName: values.project ?? null,
-      maxAgeHours: values.all ? 24 * 365 : 72,
-      limit: values.all ? 50 : 10,
+      maxAgeHours: values.all || values.project ? Infinity : 72,
+      limit: values.all ? Infinity : 10,
       onlyUnresolved: !values.all,
     });
   }
