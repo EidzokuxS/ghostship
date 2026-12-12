@@ -23,7 +23,7 @@ Before broad implementation, run 2 to 3 independent unfolding passes (fresh shor
 
 Synthesize the results into a **Completeness Map** at `~/.ghostship/worlds/<project>/<task>.map.md`. Keep commit logs, command outputs, and session history in a separate work log (`~/.ghostship/worlds/<project>/<task>.md`) so progress notes never overwrite the goal map.
 
-Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. Mark superseded plans `Status: archived` and paused ones `Status: paused`. Preserve the history.
+Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. The latest correction follows the active task across transfers. Mark delivered plans `Status: closed`, superseded ones `Status: archived` and paused ones `Status: paused`. Preserve the history.
 
 After a consequential check or change of direction, update one short `Handoff:` line in the paired log with the observed build, result and remaining question. On user correction, keep the original ask and put the current amendment in a separate `Correction:` line. Use the user's words, preserving earlier limits that still apply. The last such line is a local reminder. Keep secrets out. On return check the conversation and the latest actual result before trusting either note.
 

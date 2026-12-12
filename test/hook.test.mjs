@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -324,6 +324,16 @@ test('only the current owner recovers a correction written before reopening a ch
     await runStopHook({ ...input, last_assistant_message: 'Ready', terminationReason: 'NO_TOOL_CALL' },
       { ...opts, decisionClient: () => assert.fail('checked plan cannot arm Stop') });
   }
+  const transfer = { ...input, session_id: 'next' };
+  const agy = { host: 'antigravity', worldsDir: dir, stateDir: dir };
+  const log = join(cwd, 'job.md');
+  await utimes(log, new Date(1), new Date(1));
+  await writeFile(file, plan.replace('Session: lead', 'Session: next'));
+  assert.match(JSON.stringify(await runPostCompactHook(transfer, agy)), /Use the new target/);
+  assert.doesNotMatch(JSON.stringify(await runPostCompactHook(input, agy)), /Use the new target/);
+  await writeFile(log, 'Correction: Use the new target\nLookout: noted');
+  assert.deepEqual(await runPostCompactHook({ ...transfer, invocationNum: 2 }, agy), {});
+  await writeFile(file, plan);
   const restore = async () => JSON.stringify(await runPostCompactHook(input,
     { host: 'codex', worldsDir: dir, stateDir: dir }));
   await writeFile(join(cwd, 'also.map.md'), plan);
