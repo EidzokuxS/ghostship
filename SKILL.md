@@ -12,12 +12,19 @@ Start from the exact user ask and the real running surface. Keep a fast path:
 For any ambitious, open-ended, visual/interactive, or multi-part problem:
 1. **Unfold the Problem World first** into a living Completeness Map (`~/.ghostship/worlds/<project>/<task>.map.md`) using multiple independent lenses before writing broad code. Keep progress logs and commit history in a separate `<task>.md` file so status notes never overwrite the goal map.
 2. **Turn subjective quality into falsifiable criteria.** Every leaf node in the map states an observable or measurable `| Verify:` check so progress converges on real evidence rather than guesswork.
-3. **Work in reviewable increments.** Expand complex nodes as new risks appear. Follow host ownership rules for Maker work. Give a fresh [Stranger](skills/stranger.md) the user's goal and normal entry point first. Share the detailed checks after the first observation. Close nodes only on independent evidence for the actual result.
+3. **Work in reviewable increments.** Expand nodes for risks to the requested result. Follow host ownership rules for Maker work. Give a fresh [Stranger](skills/stranger.md) the user's goal and normal entry point first. Share the detailed checks after the first observation. Close nodes only on independent evidence for the actual result.
+
+## Keep direction
+
+After a correction or interruption, before expanding scope, repeating expensive work or declaring completion, compare the next action with the user's own words and active constraints. What would actually fail for the recipient if you skipped it? Drop unsupported detours and restore missed requirements even if every box is checked. An old handoff cannot override a later instruction.
+
+At the first consequential fork where direction is in doubt, Hand also runs a fresh [Lookout](skills/lookout.md) in observation mode when the host permits. Use the same self-check alone for routine work or when a clean observer is unavailable. Keep this internal.
 
 ## Roles
 
 - [Hand](skills/hand.md) acts as an honest co-author: owns intent, taste, multi-angle unfolding, the Completeness Map, and final convergence.
 - [Maker](skills/maker.md) turns one coherent sub-world from a fresh context into a verified deliverable or atomic local commit.
+- [Lookout](skills/lookout.md) independently compares an intended move with the live request before the outcome is known.
 - [Stranger](skills/stranger.md) observes first use blindly, inspects hidden angles and dynamic states, and verifies map nodes with direct proof.
 - [Refine](skills/refine.md) improves a specific capability in place against repeatable baselines.
 - [Dream](skills/dream.md) consolidates real outcomes offline into core principles and on-demand procedural skills.

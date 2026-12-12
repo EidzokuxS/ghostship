@@ -25,7 +25,9 @@ Synthesize the results into a **Completeness Map** at `~/.ghostship/worlds/<proj
 
 Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. Mark superseded plans `Status: archived` and paused ones `Status: paused`. Preserve the history.
 
-After a consequential check, correction or change of direction, update one short `Handoff:` line in the paired log. Include the latest correction, observed build, result and remaining question. Keep secrets out. On return compare that note against the actual checkout, unfinished work and most recent command result. A pause can arrive between tool completion and a map update.
+After a consequential check or change of direction, update one short `Handoff:` line in the paired log with the observed build, result and remaining question. On user correction, keep the original ask and put the current amendment in a separate `Correction:` line. Use the user's words, preserving earlier limits that still apply. The last such line is a local reminder. Keep secrets out. On return check the conversation and the latest actual result before trusting either note.
+
+Before handing off, changing direction, repeating a stalled attempt or closing the map, compare what the recipient will get with the original request and latest corrections. Reopen any missing outcome. At a consequential fork follow [Lookout](lookout.md) before the disputed move. Keep its observations separate from Stranger.
 
 ### Completeness Map format (plain Markdown, no artificial line limit)
 
@@ -44,7 +46,7 @@ References: <concrete products, styles, or baselines>
 
 Rules for the map:
 - **Every leaf node must have a falsifiable `| Verify:` criterion.** If you cannot state how to observe or measure whether a leaf works, the problem is not yet understood - decompose it further or ask before guessing blindly.
-- **True recursion:** Whenever building or inspecting a node exposes hidden sub-problems (for example, a character stance breaking into ground contact, limb retargeting, equipment alignment, state transitions, and parity across all characters), expand that node into child `- [ ]` nodes immediately.
+- **Scope:** Expand a node when omitting the new work would break the requested outcome, violate a constraint or leave a regression caused by this task. Keep unrelated discoveries in the log. A useful idea alone cannot enlarge the request.
 - **Parent closure invariant:** A parent node cannot be marked `[x]` while any descendant is `[ ]` or `[~]`. Run `ghostship map status` to verify the tree.
 - **No arbitrary truncation:** Give the map as many lines as the real problem needs. Never delete real requirements to hit a word or line count.
 

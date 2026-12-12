@@ -10,7 +10,7 @@ Follow the real input to the owner of the result. Inspect relevant callers, shar
 
 Do not treat subjective feel, visual craft, or complex behavior as "best effort" guesswork. For every leaf node in your assigned sub-tree of `.map.md`:
 - Build or run a concrete local check for its `| Verify:` criterion (measured timings, contact/alignment/geometry assertions, multi-angle or multi-frame captures, state-transition traces, or real end-to-end runs).
-- When implementation reveals a hidden sub-problem that was not yet on the map (for example, an unaligned secondary entity, a missing transition state, or a broken back-side geometry), **do not bury or stub it**: expand the owning parent in `.map.md` with new `- [ ]` child nodes (or report them explicitly to Hand) so the gap stays visible until solved.
+- After a correction or interruption, before expanding work, repeating a costly attempt or offering a result, check the next move against the user's words. What would fail for the recipient if you skipped it? Add required dependencies and task-caused regressions under their parent. Record unrelated findings separately. Drop a stale step even if it is in the map. Give Hand the facts at a material fork for [Lookout](lookout.md).
 
 ## Break the draft first
 

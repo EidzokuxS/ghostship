@@ -39,6 +39,8 @@ For larger or riskier work, Ghostship splits the work into four steps:
 3. **Fresh Stranger** tries the normal entry point with only the user's goal and constraints. After recording what happened, they check the detailed criteria and any missed routes.
 4. **Maker** fixes the confirmed bugs, adds regression tests, and checks the running build again.
 
+At a consequential change of direction, **Hand** checks the proposed move against the user's words. A fresh [Lookout](skills/lookout.md) can independently observe that decision before later feedback is known. Hand records what happened in the local work log. This is an agent role in observation mode. It requires a host that can start a clean worker and adds no background service or blocking decision.
+
 Between runs, **Dream** runs offline (`Light -> Deep -> REM`) to keep only universal rules in the core files and route recurring stack- or workflow-specific procedures into on-demand local skills (`~/.ghostship/skills/<slug>/SKILL.md`).
 
 ### Example session
@@ -120,6 +122,7 @@ Every session starts at [SKILL.md](SKILL.md) and loads only the files needed for
 | **Index** | [SKILL.md](SKILL.md) | Entry point, fast-path skip rule, and when to call a fresh Stranger |
 | **Hand** | [skills/hand.md](skills/hand.md) | Scoping the task, auditing tests/sources, external task notes |
 | **Maker** | [skills/maker.md](skills/maker.md) | Building one piece cleanly and verifying it |
+| **Lookout** | [skills/lookout.md](skills/lookout.md) | Comparing the intended action with the current request at a material fork |
 | **Stranger** | [skills/stranger.md](skills/stranger.md) | Cold-start testing from a fresh context |
 | **Refine** | [skills/refine.md](skills/refine.md) | Improving a specific part in place |
 | **Dream** | [skills/dream.md](skills/dream.md) | Offline consolidation (`Light -> Deep -> REM`) and pruning |
