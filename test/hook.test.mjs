@@ -299,6 +299,37 @@ test('a correction survives a stale handoff locally without briefing the observe
   const long = await runPostCompactHook({ ...input, invocationNum: 4 }, opts);
   assert.match(JSON.stringify(long), /Read the full latest correction/);
   assert.doesNotMatch(JSON.stringify(long), /Proceed/);
+  await writeFile(log, 'Correction: Proceed ' + 'with care '.repeat(100) + 'only after a second approval');
+  const changed = await runPostCompactHook({ ...input, invocationNum: 5 }, opts);
+  assert.match(JSON.stringify(changed), /Read the full latest correction/);
+});
+
+test('only the current owner recovers a correction written before reopening a checked plan', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-reopen-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'desk');
+  await mkdir(cwd);
+  const file = join(cwd, 'job.map.md');
+  const plan = 'Session: lead\n~~~md\nSession: former\n~~~\n- [x] Stale plan';
+  await writeFile(file, plan);
+  await writeFile(join(cwd, 'job.md'), '\ufeffCorrection: Use the new target\nHandoff: Publish old draft');
+  const input = { cwd, source: 'resume', session_id: 'lead', invocationNum: 1 };
+  for (const host of ['codex', 'claude', 'antigravity']) {
+    const opts = { host, worldsDir: dir, stateDir: dir };
+    const resumed = JSON.stringify(await runPostCompactHook(input, opts));
+    assert.match(resumed, /Use the new target/);
+    assert.doesNotMatch(resumed, /Stale plan|Publish old draft/);
+    const other = await runPostCompactHook({ ...input, session_id: 'former' }, opts);
+    assert.doesNotMatch(JSON.stringify(other), /Use the new target/);
+    await runStopHook({ ...input, last_assistant_message: 'Ready', terminationReason: 'NO_TOOL_CALL' },
+      { ...opts, decisionClient: () => assert.fail('checked plan cannot arm Stop') });
+  }
+  const restore = async () => JSON.stringify(await runPostCompactHook(input,
+    { host: 'codex', worldsDir: dir, stateDir: dir }));
+  await writeFile(join(cwd, 'also.map.md'), plan);
+  assert.doesNotMatch(await restore(), /Use the new target/);
+  await writeFile(file, 'Status: archived\n' + plan);
+  assert.doesNotMatch(await restore(), /Use the new target/);
 });
 
 test('a fresh or ambiguous session cannot inherit another task checklist', async (t) => {
