@@ -229,7 +229,7 @@ test('resume and Stop share task identity, while paired handoffs stay local and 
   const note = join(project, 'my.md');
   const owned = 'Session: owner\n- [~] Current task | Verify: direct use';
   await writeFile(map, owned);
-  await writeFile(note, 'Handoff: old\nHandoff: clicked twice, retry pending\nprivate details\n'
+  await writeFile(note, 'Handoff: old\n```npm test```\nHandoff: clicked twice, retry pending\nprivate details\n'
     + '~~~md\nHandoff: example\n~~~\n````\n```\nHandoff: example\n````');
   await writeFile(join(project, 'other.map.md'), 'Session: other\n- [ ] Other task');
   await writeFile(join(project, 'legacy.map.md'), '- [ ] Previous task');
