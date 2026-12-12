@@ -229,7 +229,8 @@ test('resume and Stop share task identity, while paired handoffs stay local and 
   const note = join(project, 'my.md');
   const owned = 'Session: owner\n- [~] Current task | Verify: direct use';
   await writeFile(map, owned);
-  await writeFile(note, 'Handoff: old\nHandoff: clicked twice, retry pending\nprivate details');
+  await writeFile(note, 'Handoff: old\nHandoff: clicked twice, retry pending\nprivate details\n'
+    + '~~~md\nHandoff: example\n~~~\n````\n```\nHandoff: example\n````');
   await writeFile(join(project, 'other.map.md'), 'Session: other\n- [ ] Other task');
   await writeFile(join(project, 'legacy.map.md'), '- [ ] Previous task');
   await writeFile(join(project, 'superseded.map.md'), 'Session: owner\nStatus: archived\n- [ ] Archived task');
@@ -239,11 +240,14 @@ test('resume and Stop share task identity, while paired handoffs stay local and 
     const res = JSON.stringify(await runPostCompactHook({ ...input, invocationNum: 1 }, { ...opts, host }));
     assert.match(res, /Current task/);
     assert.match(res, /clicked twice/);
-    assert.doesNotMatch(res, /Other task|Previous task|private details|Handoff: old/);
+    assert.doesNotMatch(res, /Other task|Previous task|private details|Handoff: old|Handoff: example/);
+    assert.deepEqual(await runPostCompactHook({ ...input, agent_type: 'default', role: 'Stranger' }, { ...opts, host }), {});
   }
   await writeFile(note, 'Handoff: second observation');
   const updated = await runPostCompactHook({ ...input, invocationNum: 2 }, opts);
   assert.match(JSON.stringify(updated), /second observation/);
+  await writeFile(note, 'Handoff: second observation\nSome command output');
+  assert.deepEqual(await runPostCompactHook({ ...input, invocationNum: 3 }, opts), {});
   const decisions = [];
   const stop = () => runStopHook({ ...input, last_assistant_message: 'Ready' },
     { ...opts, host: 'codex', decisionClient: async ({ mapBlock }) => decisions.push(mapBlock) });
@@ -279,6 +283,34 @@ test('a fresh or ambiguous session cannot inherit another task checklist', async
   assert.doesNotMatch(JSON.stringify(ambiguous), /criterion/);
   await runStopHook({ ...input, last_assistant_message: 'Ready' },
     { ...opts, decisionClient: () => assert.fail('no Stop decision for ambiguous work') });
+});
+
+test('anonymous hosts require a recent exact match and T3-only threads suppress Stop independently', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-t3-'));
+  const original = process.env.T3CODE_THREAD_ID;
+  t.after(() => {
+    if (original === undefined) delete process.env.T3CODE_THREAD_ID;
+    else process.env.T3CODE_THREAD_ID = original;
+    return rm(dir, { recursive: true, force: true });
+  });
+  delete process.env.T3CODE_THREAD_ID;
+  const cwd = join(dir, 'desk');
+  await mkdir(cwd);
+  const opts = { worldsDir: dir, stateDir: dir, host: 'codex' };
+  const input = { cwd, source: 'resume', last_assistant_message: 'Ready' };
+  await writeFile(join(cwd, 'unbound.map.md'), '- [ ] Legacy task');
+  assert.match(JSON.stringify(await runPostCompactHook(input, opts)), /Legacy task/);
+  const stale = { ...opts, now: new Date(Date.now() + 96 * 3600000) };
+  assert.doesNotMatch(JSON.stringify(await runPostCompactHook(input, stale)), /Legacy task/);
+  assert.doesNotMatch(JSON.stringify(await runPostCompactHook({ ...input, cwd: cwd + '-app' }, opts)), /Legacy task/);
+  await runStopHook(input, { ...stale, decisionClient: () => assert.fail('unconfirmed task') });
+  const decisionClient = async () => ({ verdict: 'premature_completion', blockProb: 1 });
+  for (const id of ['first', 'second']) {
+    process.env.T3CODE_THREAD_ID = id;
+    await writeFile(join(cwd, id + '.map.md'), 'Session: ' + id + '\n- [ ] Current task');
+    assert.equal((await runStopHook(input, { ...opts, decisionClient })).decision, 'block');
+    assert.deepEqual(await runStopHook(input, { ...opts, decisionClient }), {});
+  }
 });
 
 test('CLI ghostship hook post-compact and ghostship map status handle inputs cleanly', async (t) => {
@@ -358,6 +390,12 @@ test('all host adapters notice new text before staging, including an unborn bran
   }
   assert.equal(execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' }), '');
   const file = join(cwd, 'new file.txt');
+  execFileSync('git', ['add', '-N', '--', 'new file.txt'], { cwd });
+  assert.equal((await inspectUncommittedSprawl(cwd)).changedLines, 650);
+  await writeFile(file, 'private line\n'.repeat(350));
+  execFileSync('git', ['add', '--', 'new file.txt'], { cwd });
+  await writeFile(file, 'private line\n'.repeat(650));
+  assert.equal((await inspectUncommittedSprawl(cwd)).changedLines, 650);
   await writeFile(file, 'initial\n');
   execFileSync('git', ['add', '--', 'new file.txt'], { cwd });
   await writeFile(file, 'private line\n'.repeat(650));
