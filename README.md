@@ -106,10 +106,11 @@ Ask: I need to share the report with a colleague.
 In `export.md`:
 
 ```markdown
-Handoff: The recipient needs the original column order. Export completed on 138abcf. Reopen the result and check the headings.
+Correction: Keep the original column order.
+Handoff: Export completed on 138abcf. Reopen the result and check the headings.
 ```
 
-Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line if unknown. On transfer, confirm the current ask and update the binding. Mark old plans `Status: paused` or `Status: archived`. The hook uses the paired log's last short Handoff line locally. Keep credentials and raw output out of it. Check the latest command result after interruptions.
+Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line if unknown. On transfer, confirm the current ask and update the binding. Mark old plans `Status: paused` or `Status: archived`. On resume the hook reads the latest short Handoff and, for a matching session, the latest Correction from the paired log. Keep current amendments together on that line. Both stay local. Keep credentials and raw output out of it. The original conversation takes precedence.
 
 Run `ghostship map status --project <project>` to locate unfinished maps, or pass one file directly. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
 

@@ -18,7 +18,7 @@ For any ambitious, open-ended, visual/interactive, or multi-part problem:
 
 After a correction or interruption, before expanding scope, repeating expensive work or declaring completion, compare the next action with the user's own words and active constraints. What would actually fail for the recipient if you skipped it? Drop unsupported detours and restore missed requirements even if every box is checked. An old handoff cannot override a later instruction.
 
-At the first consequential fork where direction is in doubt, Hand also runs a fresh [Lookout](skills/lookout.md) in observation mode when the host permits. Use the same self-check alone for routine work or when a clean observer is unavailable. Keep this internal.
+Before the first change of target, unrequested expansion, conflict with a correction or costly retry without new evidence, Hand also runs a fresh [Lookout](skills/lookout.md) in observation mode when the host permits. Confidence in the plan does not cancel this check. Use the self-check alone for routine work or when a clean observer is unavailable. Keep this internal.
 
 ## Roles
 

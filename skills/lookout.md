@@ -4,7 +4,7 @@ Check direction while a different next move is still possible. Hand owns decisio
 
 ## Hand
 
-Use the first material fork where direction is uncertain, such as a stale plan after a correction, a new deliverable, a change of target or method, or another costly cycle with no new evidence. Routine choices need no observer. Recheck only when a new fact changes the decision. Never run on a timer or recursively.
+Check the first change of target or mandated method, expansion beyond the ask, conflict with a correction or costly retry without new evidence. Include a plan that claims completion using a substitute for the requested result. Routine choices need no observer. Recheck only when a new fact changes the decision. Never run on a timer or recursively.
 
 Choose the move you would take. Record it briefly in the existing local work log before seeing advice. When allowed, start a fresh read-only worker without inherited discussion. Supply only the observer brief below, the user's original words and relevant later messages in order, binding limits, what actually happened and the proposed action. Include evidence of any dependency. Omit private details, plans, rationales, previous verdicts and future responses. Recover missing instructions from the conversation or mark the gap.
 

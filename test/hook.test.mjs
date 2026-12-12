@@ -261,6 +261,46 @@ test('resume and Stop share task identity, while paired handoffs stay local and 
   assert.equal(decisions.length, 1);
 });
 
+test('a correction survives a stale handoff locally without briefing the observer or the Stop service', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-direction-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'project');
+  await mkdir(cwd);
+  const input = { cwd, source: 'resume', session_id: 'lead', conversationId: 'lead', invocationNum: 1 };
+  const opts = { worldsDir: dir, stateDir: dir };
+  const log = join(cwd, 'report.md');
+  await writeFile(join(cwd, 'report.map.md'), 'Session: lead\nAsk: Deliver report\n- [ ] Design tutorial');
+  const note = 'Correction: obsolete\nHandoff: Design tutorial\nCorrection: Keep output private\n'
+    + '~~~\nCorrection: fenced example\n~~~\nLookout: previous opinion';
+  await writeFile(log, note);
+  for (const host of ['codex', 'claude', 'antigravity']) {
+    const options = { ...opts, host };
+    const output = JSON.stringify(await runPostCompactHook(input, options));
+    assert.match(output, /Ask: Deliver report/);
+    assert.match(output, /Correction: Keep output private/);
+    assert.match(output, /Lookout.*skills\/lookout\.md/);
+    assert.doesNotMatch(output, /obsolete|fenced example|previous opinion/);
+    const blind = { ...input, agent_type: 'default', role: 'Lookout', source: 'compact' };
+    assert.deepEqual(await runPostCompactHook(blind, options), {});
+    await runStopHook({ ...blind, last_assistant_message: 'Ready', terminationReason: 'NO_TOOL_CALL' },
+      { ...options, decisionClient: () => assert.fail('observer must be isolated') });
+  }
+  await writeFile(log, note + '\nCorrection: Use the existing channel');
+  const refresh = await runPostCompactHook({ ...input, invocationNum: 2 }, opts);
+  assert.match(JSON.stringify(refresh), /Use the existing channel/);
+  await writeFile(log, note + '\nCorrection: Use the existing channel\nLookout: no conflict');
+  assert.deepEqual(await runPostCompactHook({ ...input, invocationNum: 3 }, opts), {});
+  const calls = [];
+  await runStopHook({ ...input, last_assistant_message: 'Ready' },
+    { ...opts, host: 'codex', decisionClient: (call) => calls.push(call) });
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(JSON.stringify(calls), /existing channel|previous opinion|private|no conflict/);
+  await writeFile(log, 'Correction: Proceed ' + 'with care '.repeat(100) + 'only after approval');
+  const long = await runPostCompactHook({ ...input, invocationNum: 4 }, opts);
+  assert.match(JSON.stringify(long), /Read the full latest correction/);
+  assert.doesNotMatch(JSON.stringify(long), /Proceed/);
+});
+
 test('a fresh or ambiguous session cannot inherit another task checklist', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-selection-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
