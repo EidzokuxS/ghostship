@@ -336,6 +336,10 @@ test('only the current owner recovers a correction written before reopening a ch
   await writeFile(file, plan);
   const restore = async () => JSON.stringify(await runPostCompactHook(input,
     { host: 'codex', worldsDir: dir, stateDir: dir }));
+  assert.match(await restore(), /Use the new target/);
+  await writeFile(file, 'Status: closed\n' + plan);
+  assert.doesNotMatch(await restore(), /Use the new target/);
+  await writeFile(file, plan);
   await writeFile(join(cwd, 'also.map.md'), plan);
   assert.doesNotMatch(await restore(), /Use the new target/);
   await writeFile(file, 'Status: archived\n' + plan);
@@ -418,6 +422,23 @@ test('CLI ghostship hook post-compact and ghostship map status handle inputs cle
   const injected = parsed.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
   assert.match(injected, /checkpoint #12/);
   assert.match(injected, /First check/);
+});
+
+test('map status keeps blocked work visible and flags checked maps by file and with --all', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-closure-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const checked = join(dir, 'checked.map.md');
+  await writeFile(checked, '# Checked\n- [x] Verified');
+  await writeFile(join(dir, 'blocked.map.md'), '# Blocked\n- [!] Waiting');
+  const status = async (...args) => {
+    const result = await runCli(['map', 'status', '--worlds-dir', dir, ...args]);
+    assert.equal(result.code, 0, result.stderr);
+    return result.stdout;
+  };
+  const active = JSON.parse(await status('--json'));
+  assert.deepEqual(active.map((map) => map.title), ['Blocked']);
+  assert.match(await status(checked), /Status: closed/);
+  assert.match(await status('--all'), /Checked[\s\S]*Status: closed/);
 });
 
 test('inspectUncommittedSprawl nudges only when dirty working tree exceeds sub-world commit thresholds', async (t) => {

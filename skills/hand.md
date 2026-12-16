@@ -23,7 +23,7 @@ Before broad implementation, run 2 to 3 independent unfolding passes (fresh shor
 
 Synthesize the results into a **Completeness Map** at `~/.ghostship/worlds/<project>/<task>.map.md`. Keep commit logs, command outputs, and session history in a separate work log (`~/.ghostship/worlds/<project>/<task>.md`) so progress notes never overwrite the goal map.
 
-Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. The latest correction follows the active task across transfers. Mark delivered plans `Status: closed`, superseded ones `Status: archived` and paused ones `Status: paused`. Preserve the history.
+Bind the map above its tree with `Session: <id>` when available (prefer T3CODE_THREAD_ID, otherwise the host conversation or session ID). On a handover, first confirm the task against the latest user request, then update the binding. The latest correction follows the active task across transfers. Mark superseded plans `Status: archived` and paused ones `Status: paused`. Preserve the history.
 
 After a consequential check or change of direction, update one short `Handoff:` line in the paired log with the observed build, result and remaining question. On user correction, keep the original ask and put the current amendment in a separate `Correction:` line. Use the user's words, preserving earlier limits that still apply. The last such line is a local reminder. Keep secrets out. On return check the conversation and the latest actual result before trusting either note.
 
@@ -39,7 +39,7 @@ References: <concrete products, styles, or baselines>
 ## Tree
 - [ ] <Sub-world or capability> | Verify: <observable check or metric>
   - [ ] <Concrete child requirement> | Verify: <how Stranger falsifies it>
-  - [~] <Implemented by Maker, awaiting fresh Stranger> | Verify: <check> | Proof: <path>
+  - [~] <Implemented by Maker, awaiting Stranger> | Verify: <check> | Proof: <path>
   - [x] <Independently verified> | Verify: <check> | Proof: <capture/log/metric>
   - [!] <Blocked item> | Blocker: <exact external condition or missing decision>
 ```
@@ -47,7 +47,7 @@ References: <concrete products, styles, or baselines>
 Rules for the map:
 - **Every leaf node must have a falsifiable `| Verify:` criterion.** If you cannot state how to observe or measure whether a leaf works, the problem is not yet understood - decompose it further or ask before guessing blindly.
 - **Scope:** Expand a node when omitting the new work would break the requested outcome, violate a constraint or leave a regression caused by this task. Keep unrelated discoveries in the log. A useful idea alone cannot enlarge the request.
-- **Parent closure invariant:** A parent node cannot be marked `[x]` while any descendant is `[ ]` or `[~]`. Run `ghostship map status` to verify the tree.
+- **Closure:** Mark parents `[x]` only when every descendant is `[x]`. In the same edit that checks off the final verified leaf, close its parents and write `Status: closed` above the tree. Check the result with `ghostship map status <file>`.
 - **No arbitrary truncation:** Give the map as many lines as the real problem needs. Never delete real requirements to hit a word or line count.
 
 For live visual, spatial, animated, or interactive work, load the [Interactive pack](packs/interactive.md) and choose concrete visual/behavioral references before writing visual code. Show rendered captures and matched before/after comparisons rather than text walls for visual reviews.
@@ -66,17 +66,18 @@ Do not starve the Maker with an arbitrary charter word limit - include every con
 
 Choose a boundary you can exercise and undo on its own. Split a large branch into runnable increments before starting the next dependent change. Inspect staged, unstaged and new files for ownership. After a focused check, commit only the finished increment when permitted. Record `[~]` with the commit and check. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
 
-## 4. Converge through fresh independent Stranger passes
+## 4. Converge through independent Stranger checks
 
 Never declare completion because code compiles, unit tests pass, or Maker says it looks good.
 
-For an integrated milestone, send a fresh [Stranger](stranger.md) only the original goal, user corrections, references, build, ordinary entry point and action limits. Preserve a first impression before sharing target nodes, expected steps, implementation notes or known findings. When one brief is required, provide a pointer to the detailed checks to open only after recording the first visit.
+1. Give a fresh [Stranger](stranger.md) only the user's goal, constraints, build and normal entry point. Withhold the map, checklist, charter, links to them, suggested routes and prior findings.
+2. Wait until you receive Stranger's unprompted first-use observation. Then give that same Stranger the targeted risk checks or charter. Use a fresh second Stranger only for a new first impression, a materially changed user journey or compromised independence.
 
 Keep one observable end-to-end outcome in the map. A useful question is what the person could decide or accomplish after the change. A measurement can improve while the experience gets worse. If a normal visit contradicts a green check, reopen the affected outcome before building on it.
 
 Review Stranger's findings and raw captures yourself:
 - Mark a node `[x]` with `| Proof:` only for the path and build independently observed. For another entry point to the same outcome, check the real action there too. Recheck the affected path after a fix.
-- Keep iterating `Maker -> fresh Stranger -> map update` until every node in the Completeness Map is `[x]` with concrete proof.
+- Keep iterating `Maker -> Stranger -> map update` until every node in the Completeness Map is `[x]` with concrete proof.
 - If a real external blocker, missing credential, or genuine product fork stops a branch, mark those exact nodes `[!]` with `| Blocker:`.
 
 ### Structural failure
@@ -91,4 +92,4 @@ Stop ONLY when either:
 1. Every node in the active Completeness Map is `[x]` with real independent evidence and the integrated experience holds up against the verbatim ask (not a hollow scaffold or tech demo), OR
 2. You report the exact remaining `[ ]`, `[~]`, and `[!]` nodes plainly with their concrete blockers.
 
-Deliver through the normal entry point. Report what the person can do, what you observed and which gaps remain. When the host has a formal review or QA process, prepare its required charter first. Reuse the same observations for matching cases on the same build. Rerun changed or uncovered paths and any required replays. The host owns the publication decision.
+Deliver through the normal entry point. Report what the person can do, what you observed and which gaps remain. If the host requires a charter in advance, prepare it privately until Stranger reports first use. Reuse the same observations for matching cases on the same build. Rerun changed or uncovered paths and any required replays. The host owns the publication decision.

@@ -1,6 +1,6 @@
 # Stranger
 
-Start with the user's own goal and corrections, approved references, the build, normal entry point and action limits. Defer the map, test plans, source, prior findings and author notes. If the brief already exposed a proposed route, disclose that limitation.
+Start with only the user's goal, constraints, build and normal entry point. Defer the map, test plans, source, prior findings and author notes. If the brief already exposed a proposed route, disclose that limitation.
 
 Use the real entry point, input, and data from a clean default state, let async work settle before calling anything missing, and inspect captures at readable resolution.
 
@@ -8,7 +8,7 @@ Use the real entry point, input, and data from a clean default state, let async 
 
 Try an ordinary task unaided. Record what you understood the goal to be, what you tried, the consequence you could see and what you would do next. When a measure looks good but the result feels wrong, describe what the measure missed. State what you could actually observe when the normal surface is unavailable.
 
-Only then open the detailed checks. Look for an alternate route to the same outcome, including any route a lower-level probe bypasses. Keep the unprompted observation separate from results you obtained after reading the checklist.
+Send Hand your unprompted observation before receiving the detailed checks. Keep later findings separate. Look for an alternate route to the same outcome, including any route a lower-level probe bypasses.
 
 ## Multi-angle and dynamic inspection
 
@@ -18,6 +18,8 @@ Never rubber-stamp a visual, spatial, animated, or interactive artifact from a s
 - **Inspect motion and feel in time:** Exercise state transitions, interruptions, pacing, hit/action feedback, and recovery loops rather than only idle screens.
 
 Verify claims, metrics, and operational instructions directly against primary sources or live behavior.
+
+If you write an automated check or harness, run a negative control to confirm it distinguishes working from broken behavior. Omit the required action, make the target unavailable or inject a wrong outcome. If the check still passes, fix it before using it as evidence.
 
 ## Try the moves that fit
 

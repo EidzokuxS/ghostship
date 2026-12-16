@@ -42,6 +42,8 @@ test('parseCompletenessMap parses hierarchy, metadata, and detects invalid paren
   assert.equal(summary.counts.partial, 2);
   assert.equal(summary.counts.blocked, 1);
   assert.equal(summary.counts.invalidParents, 1);
+  assert.equal(summary.complete, false);
+  assert.equal(summary.needsClosure, false);
   assert.equal(summary.counts.unresolved, 4);
   assert.equal(summary.invalidParentClosures[0].label, 'Ground contact & stance');
   assert.equal(summary.latestCleanCheckpoint, null);
@@ -56,6 +58,25 @@ test('parseCompletenessMap parses hierarchy, metadata, and detects invalid paren
   assert.match(block, /Leg retargeting alignment/);
   assert.match(block, /Shield outward normal/);
   assert.match(block, /waiting on staging server credentials/);
+});
+
+test('only a nonempty, fully verified map needs closure while active', () => {
+  const summarize = (text) => summarizeCompletenessMap(parseCompletenessMap(text));
+  for (const text of ['# Empty', '- [ ] Open', '- [~] Review', '- [x] Parent\n  - [!] Waiting']) {
+    const map = summarize(text);
+    assert.equal(map.complete, false, text);
+    assert.equal(map.needsClosure, false, text);
+    assert.doesNotMatch(formatMapRecencyBlock(map), /Status: closed/);
+  }
+  const checked = '- [x] Parent\n  - [X] Child';
+  const active = summarize(checked);
+  assert.equal(active.complete, true);
+  assert.equal(active.needsClosure, true);
+  assert.match(formatMapRecencyBlock(active), /Status: closed/);
+  const closed = summarize('Status: closed\n' + checked);
+  assert.equal(closed.complete, true);
+  assert.equal(closed.needsClosure, false);
+  assert.doesNotMatch(formatMapRecencyBlock(closed), /Status: closed/);
 });
 
 test('reordering evidence cannot select a rollback, including a parent with blocked work', () => {
