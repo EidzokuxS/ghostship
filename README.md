@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EidzokuxS/ghostship/releases/latest"><img src="https://img.shields.io/badge/release-v0.5.0-5eead4?style=flat-square&labelColor=0d1117" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/EidzokuxS/ghostship/releases/latest"><img src="https://img.shields.io/badge/release-v0.6.0-5eead4?style=flat-square&labelColor=0d1117" alt="Release v0.6.0" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.13-f0f6fc?style=flat-square&labelColor=0d1117" alt="Node 22.13+" />
   <img src="https://img.shields.io/badge/runtime%20deps-0-f59e0b?style=flat-square&labelColor=0d1117" alt="Zero runtime dependencies" />
 </p>
@@ -34,9 +34,9 @@ Small tasks skip the ceremony: a quick lookup or localized fix goes straight to 
 
 For larger or riskier work, Ghostship splits the work into four steps:
 
-1. **Hand** reads the primary files, checks whether the existing tests or reports can be trusted, and keeps short task notes outside the repo under `~/.ghostship/worlds/<project>/<task>.md`.
+1. **Hand** reads the primary files, checks whether the existing tests or reports can be trusted, and tracks deliverables in a Completeness Map (`~/.ghostship/worlds/<project>/<task>.map.md`) paired with a short work log (`<task>.md`).
 2. **Maker** builds the change, runs tests plus `ghostship sense`, checks the live output, and leaves a clean local commit.
-3. **Fresh Stranger** tries the normal entry point with only the user's goal and constraints. After recording what happened, they check the detailed criteria and any missed routes.
+3. **Fresh Stranger** tries the normal entry point with only the user's goal and constraints, reports that first-use result, and only then checks the detailed criteria and any missed routes (verifying automated checks against a negative control).
 4. **Maker** fixes the confirmed bugs, adds regression tests, and checks the running build again.
 
 At a consequential change of direction, **Hand** checks the proposed move against the user's words. A fresh [Lookout](skills/lookout.md) can independently observe that decision before later feedback is known. Hand records what happened in the local work log. This is an agent role in observation mode. It requires a host that can start a clean worker and adds no background service or blocking decision.
@@ -114,7 +114,26 @@ Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line
 
 The last correction stays with the task across session transfers, including when all boxes are checked. Recovery requires one matching active map in that case. The finished checklist and old handoff stay out of the prompt. Stop continues to require unresolved work. Mark finished tasks `Status: closed` or `Status: archived` to retire their reminders.
 
-Run `ghostship map status --project <project>` to locate unfinished maps, or pass one file directly. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
+Run `ghostship map status --project <project>` to locate unfinished maps, or pass one file directly. Maps with all leaves verified drop out of default open lists while flagging a missing `Status: closed` under `--all`; maps with open `[!]` blockers stay visible. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
+
+### Host Hooks (`ghostship hook`)
+
+```sh
+ghostship hook post-compact --host <antigravity|claude|codex> [--worlds-dir <path>]
+ghostship hook stop --host <antigravity|claude|codex> [--worlds-dir <path>]
+```
+
+- `post-compact` reads hook JSON from stdin and re-injects the active Completeness Map, paired `Handoff:` and session-matched `Correction:` lines, current checkout state, and uncommitted-sprawl nudges.
+- `stop` checks the active map for open `[ ]`, unverified `[~]`, or invalidly closed parent nodes before declaring completion, while letting Q&A, real user gates, and transparent blocker reports through.
+
+### Decision Eval (`ghostship eval`)
+
+```sh
+ghostship eval calibrate <dataset.jsonl> [--threshold 0.55] [--holdout 0.35] [--model gpt-6-luna] [--json]
+ghostship eval check --ask <text> [--file <path> | --text <text>] [--threshold 0.55] [--json]
+```
+
+Calibrates thresholded `passive_handoff` detection on labeled real-trace JSONL datasets (train/holdout precision, recall, F1, plus deterministic checks) or grades a single reply. Decisions API grading reads `OPENAI_API_KEY` from the environment or `~/.config/openai/api_key`.
 
 ## Roles & Packs
 
