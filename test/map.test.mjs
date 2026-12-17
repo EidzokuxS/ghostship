@@ -9,6 +9,7 @@ import {
   normalizeProjectKey,
   parseCompletenessMap,
   summarizeCompletenessMap,
+  toPosix,
 } from '../lib/map.mjs';
 
 test('parseCompletenessMap parses hierarchy, metadata, and detects invalid parent closure', () => {
@@ -151,6 +152,15 @@ test('findActiveMaps matches normalized project slugs and skips inactive maps', 
   assert.equal(maps.length, 1);
   assert.equal(maps[0].title, 'Combat Map');
   assert.equal(maps[0].counts.open, 1);
+
+  for (const project of ['Игра', '遊び', '🪐']) {
+    await mkdir(join(dir, project));
+    await writeFile(join(dir, project, 'today.map.md'), '# Target\n- [ ] Verify\n');
+    const selected = await findActiveMaps({ worldsDir: dir, projectName: project.toLowerCase() });
+    assert.deepEqual(selected.map((map) => map.filePath), [toPosix(join(dir, project, 'today.map.md'))]);
+  }
+
+  assert.deepEqual(await findActiveMaps({ worldsDir: dir, projectName: '   ' }), []);
 
   // Scratch/worktree folder names containing the project slug or parent repo name still match
   await mkdir(join(dir, 'agent-desktop'), { recursive: true });

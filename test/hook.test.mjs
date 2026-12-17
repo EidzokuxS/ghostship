@@ -37,6 +37,26 @@ test('Stop can read past metadata within a turn without grading the previous tur
   }
 });
 
+test('Stop uses the requested turn when a full transcript trails it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-stop-sibling-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'transcript.jsonl');
+  const full = join(dir, 'transcript_full.jsonl');
+  const reply = { type: 'PLANNER_RESPONSE', step_index: 7, content: 'Previous reply' };
+  const checkpoints = '\n{"type":"CHECKPOINT"}'.repeat(150);
+  await writeFile(full, JSON.stringify(reply) + checkpoints);
+  await writeFile(path, JSON.stringify({ type: 'USER_INPUT', step_index: 8 }));
+  assert.equal(await readLastAssistantText(path), '');
+  const current = { ...reply, step_index: 9, content: 'Current reply' };
+  await writeFile(path, JSON.stringify(current));
+  assert.equal(await readLastAssistantText(path), current.content);
+  const expanded = { ...current, content: current.content + ' with the full details' };
+  await writeFile(full, JSON.stringify(expanded) + checkpoints);
+  assert.equal(await readLastAssistantText(path), expanded.content);
+  await writeFile(path, JSON.stringify({ ...current, tool_calls: [{ name: 'read' }] }));
+  assert.equal(await readLastAssistantText(path), '');
+});
+
 test('antigravity post-compact hook injects actual open Completeness Map nodes without line-cap scolding', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-agy-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
