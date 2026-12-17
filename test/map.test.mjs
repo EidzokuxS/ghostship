@@ -153,14 +153,18 @@ test('findActiveMaps matches normalized project slugs and skips inactive maps', 
   assert.equal(maps[0].title, 'Combat Map');
   assert.equal(maps[0].counts.open, 1);
 
-  for (const project of ['Игра', '遊び', '🪐']) {
+  const names = ['Игра', 'Игра1', 'Игра12', '遊び', '🪐', '☀️', '☁️'];
+  for (const project of names) {
     await mkdir(join(dir, project));
     await writeFile(join(dir, project, 'today.map.md'), '# Target\n- [ ] Verify\n');
+  }
+  for (const project of names) {
     const selected = await findActiveMaps({ worldsDir: dir, projectName: project.toLowerCase() });
     assert.deepEqual(selected.map((map) => map.filePath), [toPosix(join(dir, project, 'today.map.md'))]);
   }
 
   assert.deepEqual(await findActiveMaps({ worldsDir: dir, projectName: '   ' }), []);
+  assert.notEqual(normalizeProjectKey('☀️'), normalizeProjectKey('☁️'));
 
   // Scratch/worktree folder names containing the project slug or parent repo name still match
   await mkdir(join(dir, 'agent-desktop'), { recursive: true });

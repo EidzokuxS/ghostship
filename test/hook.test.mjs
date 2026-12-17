@@ -53,6 +53,13 @@ test('Stop uses the requested turn when a full transcript trails it', async (t) 
   const expanded = { ...current, content: current.content + ' with the full details' };
   await writeFile(full, JSON.stringify(expanded) + checkpoints);
   assert.equal(await readLastAssistantText(path), expanded.content);
+  const next = JSON.stringify({ type: 'USER_INPUT', step_index: 10 });
+  await writeFile(full, JSON.stringify(expanded) + '\n' + next + checkpoints);
+  assert.equal(await readLastAssistantText(path), '');
+  await writeFile(full, JSON.stringify(expanded) + '\n' + next + '\n' +
+    JSON.stringify({ ...current, step_index: 11, content: 'Different reply' }));
+  assert.equal(await readLastAssistantText(path), '');
+  await writeFile(full, JSON.stringify(expanded));
   await writeFile(path, JSON.stringify({ ...current, tool_calls: [{ name: 'read' }] }));
   assert.equal(await readLastAssistantText(path), '');
 });
