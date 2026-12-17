@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EidzokuxS/ghostship/releases/latest"><img src="https://img.shields.io/badge/release-v0.6.0-5eead4?style=flat-square&labelColor=0d1117" alt="Release v0.6.0" /></a>
+  <a href="https://github.com/EidzokuxS/ghostship/releases/latest"><img src="https://img.shields.io/badge/release-v0.6.1-5eead4?style=flat-square&labelColor=0d1117" alt="Release v0.6.1" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.13-f0f6fc?style=flat-square&labelColor=0d1117" alt="Node 22.13+" />
   <img src="https://img.shields.io/badge/runtime%20deps-0-f59e0b?style=flat-square&labelColor=0d1117" alt="Zero runtime dependencies" />
 </p>
@@ -35,9 +35,11 @@ Small tasks skip the ceremony: a quick lookup or localized fix goes straight to 
 For larger or riskier work, Ghostship splits the work into four steps:
 
 1. **Hand** reads the primary files, checks whether the existing tests or reports can be trusted, and tracks deliverables in a Completeness Map (`~/.ghostship/worlds/<project>/<task>.map.md`) paired with a short work log (`<task>.md`).
-2. **Maker** builds the change, runs tests plus `ghostship sense`, checks the live output, and leaves a clean local commit.
+2. **Maker** tries a small failing example before editing, runs project checks on the first working change, then retries on the same data after changing one relevant fact. Maker inspects the live result (using `ghostship sense` for browser evidence) before committing the change.
 3. **Fresh Stranger** tries the normal entry point with only the user's goal and constraints, reports that first-use result, and only then checks the detailed criteria and any missed routes (verifying automated checks against a negative control).
 4. **Maker** fixes the confirmed bugs, adds regression tests, and checks the running build again.
+
+Before coding, [Hand](skills/hand.md) identifies which changes can ship and roll back independently. Keep changes that must land together in one piece. Check each part on its own, then try the combined result through an existing consumer. For example, after a successful import, [Maker](skills/maker.md) changes one field and imports the same record again. The changed field should update while unrelated values survive.
 
 At a consequential change of direction, **Hand** checks the proposed move against the user's words. A fresh [Lookout](skills/lookout.md) can independently observe that decision before later feedback is known. Hand records what happened in the local work log. This is an agent role in observation mode. It requires a host that can start a clean worker and adds no background service or blocking decision.
 
