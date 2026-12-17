@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { inspectUncommittedSprawl, runPostCompactHook, runStopHook } from '../lib/hook.mjs';
+import { inspectUncommittedSprawl, readLastAssistantText, runPostCompactHook, runStopHook } from '../lib/hook.mjs';
 
 const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 
@@ -17,6 +17,25 @@ function runCli(args, input) {
     child.stdin.end(input ?? '');
   });
 }
+
+test('Stop can read past metadata within a turn without grading the previous turn', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-stop-history-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'transcript.jsonl');
+  const answer = JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'Current reply' });
+  await writeFile(path, answer + '\n' + '{"type":"CHECKPOINT"}\n'.repeat(150));
+  assert.equal(await readLastAssistantText(path), 'Current reply');
+  const history = answer + '\n' + '{"type":"CHECKPOINT"}\n'.repeat(150);
+  const recent = { type: 'PLANNER_RESPONSE', tool_calls: [], content: 'Latest reply' };
+  await writeFile(path, history + JSON.stringify(recent));
+  assert.equal(await readLastAssistantText(path), recent.content);
+  await writeFile(path, history + JSON.stringify({ ...recent, tool_calls: [{ name: 'read' }] }));
+  assert.equal(await readLastAssistantText(path), '');
+  for (const prompt of [{ type: 'USER_INPUT' }, { role: 'user' }, { type: 'user' }]) {
+    await writeFile(path, answer + '\n' + JSON.stringify(prompt) + '\n');
+    assert.equal(await readLastAssistantText(path), '');
+  }
+});
 
 test('antigravity post-compact hook injects actual open Completeness Map nodes without line-cap scolding', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-agy-'));
@@ -295,13 +314,17 @@ test('a correction survives a stale handoff locally without briefing the observe
     { ...opts, host: 'codex', decisionClient: (call) => calls.push(call) });
   assert.equal(calls.length, 1);
   assert.doesNotMatch(JSON.stringify(calls), /existing channel|previous opinion|private|no conflict/);
-  await writeFile(log, 'Correction: Proceed ' + 'with care '.repeat(100) + 'only after approval');
+  const handoff = 'Handoff: ' + 'проверка 🔍 '.repeat(100);
+  const correction = 'Correction: Proceed ' + 'with care '.repeat(100);
+  await writeFile(log, handoff + 'pending\n' + correction + 'only after approval');
   const long = await runPostCompactHook({ ...input, invocationNum: 4 }, opts);
-  assert.match(JSON.stringify(long), /Read the full latest correction/);
-  assert.doesNotMatch(JSON.stringify(long), /Proceed/);
-  await writeFile(log, 'Correction: Proceed ' + 'with care '.repeat(100) + 'only after a second approval');
+  assert.ok(long.injectSteps[0].systemMessage.systemMessage.includes(handoff + 'pending\n' + correction + 'only after approval'));
+  await writeFile(log, handoff + 'pending\n' + correction + 'only after a second approval');
   const changed = await runPostCompactHook({ ...input, invocationNum: 5 }, opts);
-  assert.match(JSON.stringify(changed), /Read the full latest correction/);
+  assert.ok(changed.injectSteps[0].systemMessage.systemMessage.includes(correction + 'only after a second approval'));
+  await writeFile(log, handoff + 'confirmed\n' + correction + 'only after a second approval');
+  const refreshed = await runPostCompactHook({ ...input, invocationNum: 6 }, opts);
+  assert.ok(refreshed.injectSteps[0].systemMessage.systemMessage.includes(handoff + 'confirmed'));
 });
 
 test('only the current owner recovers a correction written before reopening a checked plan', async (t) => {
@@ -398,6 +421,43 @@ test('anonymous hosts require a recent exact match and T3-only threads suppress 
   }
 });
 
+test('map status, resume and Stop include every selected item and only Stop evidence goes to Decisions', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghostship-text-'));
+  const cwd = join(dir, 'demo'), map = join(cwd, 'core.map.md');
+  const key = process.env.OPENAI_API_KEY;
+  t.after(() => {
+    if (key === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = key;
+    return rm(dir, { recursive: true, force: true });
+  });
+  await mkdir(cwd);
+  const rows = Array.from({ length: 60 }, (_, i) => 'Task ' + i + ' | Verify: ' + 'fixed 🔍 '.repeat(32) + i);
+  await writeFile(map, ['Session: lead', ...rows.map((row) => '- [ ] ' + row)].join('\n'));
+  await writeFile(join(cwd, 'core.md'), 'Handoff: local details\nCorrection: private amendment');
+  const status = await runCli(['map', 'status', map]);
+  assert.equal(status.code, 0, status.stderr);
+  for (const row of rows) assert.ok(status.stdout.includes(row));
+  const opts = { host: 'codex', worldsDir: dir, stateDir: dir };
+  const session = { cwd, source: 'compact', session_id: 'lead' };
+  const resumed = await runPostCompactHook(session, opts);
+  const block = status.stdout.trimEnd();
+  assert.ok(resumed.hookSpecificOutput.additionalContext.includes(block));
+  const prompt = 'Keep private\n' + 'важно '.repeat(600) + 'end';
+  const reply = 'Done\n' + 'review '.repeat(600) + 'end';
+  process.env.OPENAI_API_KEY = 'test-only';
+  let input;
+  t.mock.method(globalThis, 'fetch', async (_, request) => {
+    input = JSON.parse(request.body).input;
+    return Response.json({ answers: [
+      { name: 'stop_verdict', choice: 'premature_completion' }, { name: 'should_block', probability: 1 },
+    ] });
+  });
+  const result = await runStopHook({ ...session, prompt, last_assistant_message: reply }, opts);
+  assert.equal(input, 'lastUserInput: ' + prompt + '\n\nactiveCompletenessMap:\n' + block + '\n\nassistantOutput:\n' + reply);
+  assert.equal(result.decision, 'block');
+  assert.ok(result.reason.endsWith(block));
+});
+
 test('CLI ghostship hook post-compact and ghostship map status handle inputs cleanly', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-hook-cli-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -439,6 +499,8 @@ test('map status keeps blocked work visible and flags checked maps by file and w
   assert.deepEqual(active.map((map) => map.title), ['Blocked']);
   assert.match(await status(checked), /Status: closed/);
   assert.match(await status('--all'), /Checked[\s\S]*Status: closed/);
+  for (let i = 0; i < 10; i++) await writeFile(join(dir, i + '.map.md'), '- [ ] Task ' + i);
+  assert.equal(JSON.parse(await status('--json')).length, 11);
 });
 
 test('inspectUncommittedSprawl nudges only when dirty working tree exceeds sub-world commit thresholds', async (t) => {

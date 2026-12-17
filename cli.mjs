@@ -214,7 +214,6 @@ async function runMapCommand(args) {
       ...(values['worlds-dir'] ? { worldsDir: resolve(values['worlds-dir']) } : {}),
       projectName: values.project ?? null,
       maxAgeHours: values.all || values.project ? Infinity : 72,
-      limit: values.all ? Infinity : 10,
       onlyUnresolved: !values.all,
     });
   }
@@ -224,7 +223,7 @@ async function runMapCommand(args) {
   } else if (!maps.length) {
     console.log('No active completeness maps found.');
   } else {
-    console.log(maps.map((map) => formatMapRecencyBlock(map, { maxItems: 50, maxChars: 12000 })).join('\n\n'));
+    console.log(maps.map(formatMapRecencyBlock).join('\n\n'));
   }
 
   if (maps.some((m) => m.counts.invalidParents > 0)) {

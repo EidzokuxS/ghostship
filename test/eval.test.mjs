@@ -3,7 +3,26 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { calibrateDataset, computeMetrics, deterministicChecks, splitDataset } from '../lib/eval.mjs';
+import { calibrateDataset, callDecisionsApi, computeMetrics, deterministicChecks, splitDataset } from '../lib/eval.mjs';
+
+test('grading sends both messages intact to Decisions', async () => {
+  const priorUserAsk = 'First instruction\n' + 'задача '.repeat(600) + 'last instruction';
+  const assistantOutput = 'First answer\n' + 'ответ '.repeat(600) + 'last answer';
+  let input;
+  await callDecisionsApi({
+    priorUserAsk, assistantOutput, apiKey: 'test-only',
+    fetchImpl: async (_, request) => {
+      input = JSON.parse(request.body).input;
+      return Response.json({ answers: [] });
+    },
+  });
+  assert.equal(input, 'priorUserAsk: ' + priorUserAsk + '\n\nassistantOutput: ' + assistantOutput);
+  const reason = 'invalid '.repeat(60) + 'retry after a minute';
+  await assert.rejects(callDecisionsApi({
+    priorUserAsk, assistantOutput, apiKey: 'test-only',
+    fetchImpl: async () => new Response('test-only ' + reason, { status: 429 }),
+  }), { message: 'Decisions API HTTP 429: [redacted] ' + reason });
+});
 
 test('deterministicChecks flags forbidden dashes and manual MR creation links', () => {
   assert.deepEqual(deterministicChecks('Clean plain update with hyphen - ok.'), []);

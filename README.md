@@ -112,11 +112,11 @@ Correction: Keep the original column order.
 Handoff: Export completed on 138abcf. Reopen the result and check the headings.
 ```
 
-Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line if unknown. On transfer, confirm the current ask and update the binding. Mark old plans `Status: paused` or `Status: archived`. On resume the hook reads the latest short Handoff and, for a matching session, the latest Correction from the paired log. Keep current amendments together on that line. Both stay local. Keep credentials and raw output out of it. The original conversation takes precedence.
+Use the actual T3CODE_THREAD_ID or host session ID when available. Omit the line if unknown. On transfer, confirm the current ask and update the binding. Mark old plans `Status: paused` or `Status: archived`. On resume the hook reads the latest Handoff and, for a matching session, the latest Correction from the paired log. It preserves both lines in full. Keep current amendments together on that line. Both stay local. Keep credentials and raw output out of it. The original conversation takes precedence.
 
 The last correction stays with the task across session transfers, including when all boxes are checked. Recovery requires one matching active map in that case. The finished checklist and old handoff stay out of the prompt. Stop continues to require unresolved work. Mark finished tasks `Status: closed` or `Status: archived` to retire their reminders.
 
-Run `ghostship map status --project <project>` to locate unfinished maps, or pass one file directly. Maps with all leaves verified drop out of default open lists while flagging a missing `Status: closed` under `--all`; maps with open `[!]` blockers stay visible. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
+Run `ghostship map status --project <project>` to locate all unfinished maps for that project, or pass one file directly. Without a project or file, the default search covers the last 72 hours. Use `--all` to include older active maps and those awaiting closure. Each summary lists every unresolved item, blocker, invalid parent closure and distinct verified proof commit. A proof commit identifies a check on one part. Verify ancestry, working changes and coverage before choosing a retry base. Hooks report the checkout and flag large edits, including a bounded sample of untracked text. They never stage, commit or revert files.
 
 ### Host Hooks (`ghostship hook`)
 
@@ -127,6 +127,8 @@ ghostship hook stop --host <antigravity|claude|codex> [--worlds-dir <path>]
 
 - `post-compact` reads hook JSON from stdin and re-injects the active Completeness Map, paired `Handoff:` and session-matched `Correction:` lines, current checkout state, and uncommitted-sprawl nudges.
 - `stop` checks the active map for open `[ ]`, unverified `[~]`, or invalidly closed parent nodes before declaring completion, while letting Q&A, real user gates, and transparent blocker reports through.
+
+When grading runs, `stop` and `eval` send the full supplied request and reply to the Decisions API. Stop also sends the active map summary and excludes the paired log. Keep sensitive data out of grading inputs. Larger inputs can increase cost or exceed the service's context window.
 
 ### Decision Eval (`ghostship eval`)
 

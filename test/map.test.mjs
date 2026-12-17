@@ -60,6 +60,24 @@ test('parseCompletenessMap parses hierarchy, metadata, and detects invalid paren
   assert.match(block, /waiting on staging server credentials/);
 });
 
+test('map output includes all proof commits, invalid parents and blockers', () => {
+  const refs = Array.from({ length: 16 }, (_, i) => '123456' + i.toString(16));
+  const text = refs.flatMap((sha) => [
+    '- [x] Done | Proof: commit ' + sha,
+    '- [x] Parent ' + sha,
+    '  - [ ] Child',
+    '- [!] Waiting | Blocker: dependency ' + sha,
+  ]).join('\n');
+  const summary = summarizeCompletenessMap(parseCompletenessMap(text));
+  const block = formatMapRecencyBlock(summary);
+  assert.match(formatMapRecencyBlock(summary, { maxItems: 2 }), /14 more unresolved/);
+  assert.match(formatMapRecencyBlock(summary, { maxChars: 1 }), /15 more unresolved/);
+  assert.equal(block.match(/Child \| Verify:/g).length, refs.length);
+  assert.ok(block.includes(refs.join(', ')));
+  assert.equal(block.match(/\[INVALID x\]/g).length, refs.length);
+  for (const sha of refs) assert.ok(block.includes('Blocker: dependency ' + sha));
+});
+
 test('only a nonempty, fully verified map needs closure while active', () => {
   const summarize = (text) => summarizeCompletenessMap(parseCompletenessMap(text));
   for (const text of ['# Empty', '- [ ] Open', '- [~] Review', '- [x] Parent\n  - [!] Waiting']) {

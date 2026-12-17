@@ -183,11 +183,12 @@ test('CLI ghostship skill save/list/show/rollback/prune work end-to-end over std
   const dir = await mkdtemp(join(tmpdir(), 'ghostship-cli-skills-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
+  const tag = 'release-' + 'candidate-'.repeat(4) + 'final';
   const save1 = await runCli([
     'skill', 'save', 'release-checklist',
     '--dir', dir,
     '--description', 'Verify tags and changelog before publishing',
-    '--tags', 'release,git',
+    '--tags', 'release,git,' + tag,
     '--json',
   ], { input: '# Release\n\nCheck git tag.\n' });
   assert.equal(save1.code, 0, save1.stderr);
@@ -198,6 +199,7 @@ test('CLI ghostship skill save/list/show/rollback/prune work end-to-end over std
   const listed = JSON.parse(list.stdout);
   assert.equal(listed.length, 1);
   assert.equal(listed[0].name, 'release-checklist');
+  assert.deepEqual(listed[0].tags, ['release', 'git', tag]);
 
   const show = await runCli(['skill', 'show', 'release-checklist', '--dir', dir]);
   assert.equal(show.code, 0, show.stderr);

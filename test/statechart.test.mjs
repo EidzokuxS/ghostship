@@ -148,16 +148,21 @@ test('module CLI shows shortest witness first under the state cap, sanitizes lab
 
 test('JSON CLI follows declarative invariants and preserves terminal identities', async (t) => {
   const dir = await scratch(t), spec = join(dir, 'model.json'), out = join(dir, 'out');
+  const action = 'open '.repeat(20) + 'final action';
+  const label = 'state '.repeat(20) + 'final state';
   await writeFile(spec, JSON.stringify({
     initial: { open: false, count: 0 },
-    transitions: [{ from: { count: 0, open: false }, to: { open: true }, action: 'open' }],
-    terminals: [{ open: true }],
+    transitions: [{ from: { count: 0, open: false }, to: { open: true }, action },
+      { from: { open: false, count: 0 }, to: label, action: 'next' }],
+    terminals: [{ open: true }, label],
     invariants: [{ name: '__proto__', forbiddenStates: [{ open: true }] }],
   }));
   const result = JSON.parse((await runCli('sense', 'statechart', spec, '--out', out, '--json')).stdout);
   assert.deepEqual(result.deadlocks, []);
   assert.equal(result.counterexamples[0].invariant, '__proto__');
   assert.match(result.mermaid, /s1 --> \[\*\]/);
+  assert.ok(result.mermaid.includes(action));
+  assert.ok(result.mermaid.includes(label));
 });
 
 test('TLC DOT tokenizer reads signed and quoted IDs, quoted escapes, attributes, and nested TLC subgraphs', () => {

@@ -114,7 +114,8 @@ ghostship sense statechart Flow.tla --config Flow.cfg --tlc path/to/tla2tools.ja
 
 - Writes `statechart.mmd` (Mermaid) and `statechart.json` (reachable graph and
   witnesses). `--diagram-states` caps the diagram while prioritizing
-  counterexample paths.
+  counterexample paths. State and action labels retain their full length
+  after Mermaid syntax characters and whitespace are normalized.
 - A `.json` model specifies `initial`, `transitions` (`{ from, action, to }`),
   and optional `terminals` and `invariants` (`{ name, forbiddenStates }`).
 - An `.mjs` model exports `initial`, `step(state)` returning `{ action, state }`
