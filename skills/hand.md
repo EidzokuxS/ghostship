@@ -64,7 +64,9 @@ Do not starve the Maker with an arbitrary charter word limit - include every con
 
 ### Commit discipline per sub-world
 
-Choose a boundary you can exercise and undo on its own. Split a large branch into runnable increments before starting the next dependent change. Inspect staged, unstaged and new files for ownership. After a focused check, commit only the finished increment when permitted. Record `[~]` with the commit and check. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
+Before coding, identify changes that can be delivered, checked and rolled back independently. Propose separate MRs for those when useful. Keep an atomic change together. Give each area a focused check, then verify the combined result across boundaries, including unchanged consumers. Split by behavior, never by file count alone.
+
+Inspect staged, unstaged and new files for ownership. After a focused check, commit only the finished increment when permitted. Record `[~]` with the commit and check. An `[x]` proof covers its named behavior on its observed build. Map order carries no chronology.
 
 ## 4. Converge through independent Stranger checks
 

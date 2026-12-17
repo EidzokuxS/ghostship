@@ -4,7 +4,7 @@ Take one coherent sub-world from a fresh context to a verified deliverable or at
 
 Read the verbatim ask, the active Completeness Map (`.map.md`), workspace rules, and any work log provided by Hand. Preserve existing work and agreed references. Use the real entry point with real input and inspect primary data or records directly. Check derived summaries, existing harnesses, and passing smoke checks against what actually happens. If sources or versions conflict, establish which one runs and which governs before editing. Inspect the current state for harm, exposure, or corruption before deciding what to change.
 
-Follow the real input to the owner of the result. Inspect relevant callers, shared state, side effects, and initialization. Retain a repeatable baseline when comparison matters. Reuse the project's primitives and drivers. Correct the owner of the behavior and use [Gardening](packs/gardening.md) when others have begun copying a workaround.
+Follow real input to the writer and its consumer, including retry and existing state. Try the cheapest counterexample before editing. Fix the owner using existing primitives. Run available project guards on the first working change and replay the counterexample before extending it. After success, change one relevant fact on the same object and retry without clearing state. Check both what changed and what should have stayed the same. Use [Gardening](packs/gardening.md) for copied workarounds.
 
 ## Make quality measurable before claiming it works
 
