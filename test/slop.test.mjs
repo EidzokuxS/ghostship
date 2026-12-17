@@ -146,7 +146,7 @@ test('slop exits YAML scalars, shell arithmetic and self-closing markup at their
   assert.deepEqual(shape(scanSource('nested.xml', '<title><!-- TODO in XML --></title>')), [[1, marker, 'TODO']]);
 });
 
-test('slop CLI skips generated paths, long lines, repository metadata and binary bytes with explicit opt-in', async (t) => {
+test('slop CLI scans long source lines, opts into generated paths and excludes metadata and binary bytes', async (t) => {
   const dir = await scratch(t);
   for (const folder of ['.git', 'node_modules', 'dist', 'build', 'coverage']) {
     await mkdir(join(dir, folder));
@@ -154,11 +154,14 @@ test('slop CLI skips generated paths, long lines, repository metadata and binary
   }
   for (const file of ['output.min.js', 'script.bundle.js', 'source.js.map']) await writeFile(join(dir, file), '// FIXME\n');
   await writeFile(join(dir, 'binary.ts'), Buffer.from('// TODO\0\n'));
-  await writeFile(join(dir, 'only.js'), '// HACK\n//' + ' '.repeat(1000) + 'TODO\n');
+  const longComment = '// ' + 'Подробности шага 🪐 '.repeat(100) + 'TODO check the final step';
+  await writeFile(join(dir, 'only.js'), '// HACK\n' + longComment + '\n');
   const args = ['sense', 'slop', dir];
   const ordinary = JSON.parse((await runCli(...args, '--json')).stdout);
-  assert.deepEqual(ordinary, { hits: [{ file: 'only.js', line: 1, category: marker, token: 'HACK', snippet: '// HACK' }],
-    summary: { marker_comment: 1, suppression_comment: 0, timer_with_comment: 0 } });
+  assert.deepEqual(ordinary, { hits: [
+    { file: 'only.js', line: 1, category: marker, token: 'HACK', snippet: '// HACK' },
+    { file: 'only.js', line: 2, category: marker, token: 'TODO', snippet: longComment },
+  ], summary: { marker_comment: 2, suppression_comment: 0, timer_with_comment: 0 } });
   const generated = JSON.parse((await runCli(...args, '--include-generated', '--json')).stdout);
   assert.equal(generated.summary.marker_comment, 9);
   assert.ok(generated.hits.some(({ file, line }) => file === 'only.js' && line === 2));

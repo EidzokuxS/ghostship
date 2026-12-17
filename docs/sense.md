@@ -135,7 +135,7 @@ ghostship sense slop . --diff main...HEAD --include-generated
 
 - Recognizes C-style, Python, shell, YAML, and HTML comment syntax; excludes
   Git metadata and binary bytes.
-- `--include-generated` includes generated paths and lines over 1000 characters.
+- `--include-generated` includes generated paths. Source lines of any length are scanned by default.
 - `--diff <range>` reports hits on new-side hunk lines (`A..B`, `A...B`, or a
   single ref against the working tree), reading full target files so earlier
   comment context is preserved.
